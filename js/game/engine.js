@@ -10,6 +10,12 @@ import { adjust, addGrudge, addDebt, getRel } from '../social/relationships.js';
 import { alliancesOf, removeMember, shakeLoyalty } from '../social/alliances.js';
 import { weeklyDrift, formAlliances, moodHit, initialBonds } from '../social/drift.js';
 import { bump, snapshotPopularity } from '../analytics/popularity.js';
+import { simulateThrough, allianceUpkeep } from '../social/scenes.js';
+import { addFact, learn } from '../social/knowledge.js';
+import { computeOdds } from '../analytics/odds.js';
+import { recordDiary } from '../narrative/diary.js';
+import { believesTargeted } from '../social/knowledge.js';
+import { buildWeekEpisodes } from '../narrative/episodes.js';
 import { TWIST_STEPS, afterNominations, afterVetoDraw, beforeVetoCeremony, expirePowersFor, weekStartPowers } from '../twists/bb21.js';
 
 const nick = (s, id) => s.cast[id].nickname;
@@ -33,6 +39,8 @@ export function proceed(s, input) {
     const cfg = weekCfg(s);
     const stepIdx = cfg.steps.length - s.queue.length;
     s.weekState.day = Math.round(cfg.startDay + (cfg.endDay - cfg.startDay) * (stepIdx / Math.max(1, cfg.steps.length - 1)));
+    // The house lives through every day before today's game event (Live Feeds).
+    if (!s.fast) simulateThrough(s, rng, s.weekState.day - 1);
     const before = s.pages.length;
     const out = handler(s, rng, arg, input, helpers);
     if (out === WAIT) return { needsInput: s.pending };
@@ -50,6 +58,7 @@ function startWeek(s, rng) {
   s.weekIndex++;
   const cfg = weekCfg(s);
   if (prev) s.weeks.push(prev);
+  if (prev && !s.fast) buildWeekEpisodes(s, s.weekIndex - 1);
   s.weekState = {
     week: s.weekIndex, label: cfg.label, day: cfg.startDay, outgoingHoh: prev?.hoh || null,
     hoh: null, nominees: [], nominatedBy: {}, immune: [], haveNots: [], vetoPlayers: [], vetoHolder: null,
@@ -58,10 +67,17 @@ function startWeek(s, rng) {
   };
   s.queue = cfg.steps.slice();
   if (s.weekIndex === 1) initialBonds(s, rng);
+  for (const id of Object.keys(s.memory)) {
+    const m = s.memory[id];
+    m.campaign = {};
+    for (const k of Object.keys(m.pitches || {})) m.pitches[k] = Math.round(m.pitches[k] * 0.4);
+  }
   if (!cfg.finale) {
-    if (s.weekIndex > 1) weeklyDrift(s, rng);
-    const formed = formAlliances(s, rng, cfg.startDay);
-    s.weekState.newAlliances = formed.map(a => a.id);
+    if (s.fast) {
+      // Headless forecasts (odds) skip the Live Feeds and use the lightweight social model.
+      if (s.weekIndex > 1) weeklyDrift(s, rng);
+      formAlliances(s, rng, cfg.startDay);
+    } else if (s.weekIndex > 1) { weeklyDrift(s, rng, { decayOnly: true }); allianceUpkeep(s, cfg.startDay); }
   }
   weekStartPowers(s);
 }
@@ -100,7 +116,10 @@ export const helpers = { record, runComp, nick, compPlayed };
 
 // ---------------------------------------------------------------------------
 const HANDLERS = {
-  houseStatus(s) {
+  houseStatus(s, rng) {
+    if (!s.fast && s.weekState.week === s.weekIndex && !s.pages.some(p => p.week === s.weekIndex && p.type === 'houseStatus')) {
+      for (const id of rng.sample(active(s), Math.min(2, active(s).length))) recordDiary(s, rng, id, 'general');
+    }
     addPage(s, 'houseStatus', 'House Status', {
       snapshot: houseSnapshot(s),
       alliances: s.alliances.filter(a => a.active).map(a => ({ id: a.id, name: a.name, members: a.members.slice(), secret: a.secret, type: a.type })),
@@ -132,6 +151,7 @@ const HANDLERS = {
     fact(s, 'hoh', res.winner);
     bump(s, res.winner, 1.5, 'Won Head of Household');
     moodHit(s, res.winner, 25);
+    recordDiary(s, rng, res.winner, 'hoh');
     addPage(s, 'competition', 'HoH Competition', { comp: compId, result: res, ineligible: [...ineligible], heading: 'Head of Household' });
   },
 
@@ -150,11 +170,12 @@ const HANDLERS = {
     }
     s.nomCeremonies++;
     const ceremony = s.nomCeremonies;
+    planFact(s, ws.hoh, plan);
     const page = addPage(s, 'nominations', 'Nomination Ceremony', {
       hoh: ws.hoh, nominees: ws.nominees.slice(), nominatedBy: { ...ws.nominatedBy }, plan: { ...plan }, ceremony,
       third: ws.thirdNominee, prankster: ws.pranksterId || null,
     });
-    applyNominationConsequences(s, rng, ws.nominees.filter(n => ws.nominatedBy[n] === 'hoh'), ws.hoh, 'nominated');
+    applyNominationConsequences(s, rng, ws.nominees.filter(n => ws.nominatedBy[n] === 'hoh'), ws.hoh, 'nominated them');
     for (const n of ws.nominees) fact(s, 'nominated', n);
     // Nightmare Power hook — may void the ceremony.
     const nm = afterNominations(s, rng, helpers);
@@ -165,12 +186,19 @@ const HANDLERS = {
       const el = active(s).filter(id => id !== ws.hoh && !ws.immune.includes(id) && !ws.nominees.includes(id) && !voided.includes(id));
       const second = M.chooseNominees(s, rng, ws.hoh, el, voided.length);
       ws.plan = second.plan;
+      planFact(s, ws.hoh, second.plan);
       for (const n of second.noms) { ws.nominees.push(n); ws.nominatedBy[n] = 'hoh'; }
-      applyNominationConsequences(s, rng, second.noms, ws.hoh, 'nominated at the Nightmare ceremony');
+      applyNominationConsequences(s, rng, second.noms, ws.hoh, 'nominated them');
       for (const n of second.noms) fact(s, 'nominated', n);
       addPage(s, 'nightmare', 'Nightmare Power', { holder: nm.holder, reason: nm.reason, voided, hoh: ws.hoh, newNominees: second.noms.slice(), plan: { ...second.plan } });
     }
     page.data.finalNominees = ws.nominees.slice();
+    recordDiary(s, rng, ws.hoh, 'nominator', { plan: ws.plan, nominees: ws.nominees });
+    for (const nm of ws.nominees) recordDiary(s, rng, nm, 'nominated', { hoh: ws.hoh, nominees: ws.nominees });
+    if (ws.plan?.backdoor && s.hg[ws.plan.target]?.status === 'active') {
+      const t = ws.plan.target;
+      recordDiary(s, rng, t, believesTargeted(s, t, ws.hoh) > 0.5 ? 'awareTarget' : 'unawareTarget', { by: ws.hoh });
+    }
   },
 
   vetoSelections(s, rng) {
@@ -201,6 +229,7 @@ const HANDLERS = {
     fact(s, 'pov', res.winner);
     bump(s, res.winner, ws.nominees.includes(res.winner) ? 2.5 : 1.5, 'Won the Power of Veto');
     moodHit(s, res.winner, 20);
+    recordDiary(s, rng, res.winner, 'vetoWin', { onBlock: ws.nominees.includes(res.winner) });
     addPage(s, 'competition', 'PoV Competition', { comp: cfg.comps.pov, result: res, heading: 'Power of Veto' });
   },
 
@@ -252,6 +281,7 @@ const HANDLERS = {
         bump(s, repl, 1.5, 'Blindsided as the replacement nominee');
         data.replacement = repl; data.chooser = chooser; data.chooserRole = chooserRole;
         data.backdoor = !!(ws.plan?.backdoor && ws.plan.target === repl);
+        recordDiary(s, rng, repl, 'replacement', { by: chooser });
       }
     }
     data.finalNominees = ws.nominees.slice();
@@ -335,6 +365,7 @@ const HANDLERS = {
     s.hg[winner].placement = 1; s.hg[runner].placement = 2;
     s.hg[winner].status = 'winner'; s.hg[runner].status = 'runnerup';
     s.result = { winner, runnerUp: runner, juryVotes: votes, tally, finalists };
+    for (const f of finalists) recordDiary(s, rng, f, 'finalist');
     addPage(s, 'juryVote', 'Jury Vote', { finalists, votes, order: s.juryOrder.slice(), tally, winner, runnerUp: runner });
   },
   afh(s, rng) {
@@ -345,12 +376,19 @@ const HANDLERS = {
     addPage(s, 'afh', "America's Favorite", { winner: ranked[0], top: ranked.slice(0, 5).map(id => ({ id, score: Math.round(s.popularity[id]) })) });
   },
   placements(s) {
+    if (!s.fast) buildWeekEpisodes(s, s.weekIndex, true);
     const rows = s.order.slice().sort((a, b) => s.hg[a].placement - s.hg[b].placement).map(id => ({
       id, placement: s.hg[id].placement, note: s.hg[id].evictionVote, juryVotes: s.result?.tally?.[id],
     }));
     addPage(s, 'placements', 'Final Placements', { rows, result: s.result });
   },
 };
+
+function planFact(s, hoh, plan) {
+  for (const f of s.facts) if (f.kind === 'hohPlan' && f.holder === hoh && f.week === s.weekIndex) f.retired = true;
+  const f = addFact(s, { kind: 'hohPlan', holder: hoh, target: plan.target, backdoor: !!plan.backdoor });
+  learn(s, f, hoh, 'self');
+}
 
 function drawVetoPlayers(s, rng, fixed) {
   const players = fixed.slice();
@@ -410,6 +448,14 @@ export function evict(s, rng, id, mode) {
     adjust(s, id, v, betrayal ? -30 : -8, betrayal ? -35 : -10);
     if (betrayal) bump(s, v, -1.2, 'Voted out a close ally');
   }
+  // Secret ballots: each voter knows their own vote. Broken vote promises hurt (the evictee learns on jury).
+  for (const [v, target] of Object.entries(ws.votes || {})) {
+    const vf = addFact(s, { kind: 'vote', holder: v, target, week: s.weekIndex }); learn(s, vf, v, 'self');
+    if (target === id && s.facts.some(f => !f.retired && f.kind === 'promise' && f.holder === v && f.target === id && f.what === 'their vote')) {
+      addGrudge(s, id, v, 30, 'broke a vote promise to them', ws.day); adjust(s, id, v, -15, -30);
+      bump(s, v, -0.8, 'Broke a vote promise');
+    }
+  }
   // Survivors on the block piece together some of the votes against them.
   for (const n of ws.nominees || []) {
     if (n === id) continue;
@@ -421,11 +467,14 @@ export function evict(s, rng, id, mode) {
     }
     moodHit(s, n, 25);
   }
+  const mourner = act.filter(x => x !== id && getRel(s, x, id).aff > 45).sort((a, b) => getRel(s, b, id).aff - getRel(s, a, id).aff)[0];
+  if (mourner && s.hg[mourner].status === 'active') recordDiary(s, rng, mourner, 'evictedAlly', { evicted: id });
   for (const al of alliancesOf(s, id)) removeMember(s, al, id, ws.day, 'Evicted');
   expirePowersFor(s, id);
   fact(s, 'evicted', id, { label: `${nick(s, id)}'s eviction`, day: ws.day });
   if (ws.tally && mode !== 'final') fact(s, 'votes', id, { votes: `${against}-${other}`, a: against, b: other });
   snapshotPopularity(s, rng, ws.label);
+  if (!s.fast && mode !== 'final' && active(s).length > 2) computeOdds(s, ws.label);
   if (mode !== 'final') {
     addPage(s, 'eviction', 'Eviction', { evicted: id, vote: h.evictionVote, tally: ws.tally, tie: ws.tie, placement, fate, hoh: ws.hoh });
   } else {
