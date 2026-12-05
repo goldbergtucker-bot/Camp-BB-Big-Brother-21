@@ -120,6 +120,10 @@ export function optionsEditor(app, inGame = false) {
     <div class="row"><label><input type="checkbox" data-setting="afhEnabled" ${st.afhEnabled ? 'checked' : ''}> America's Favorite Houseguest</label></div>
     <div class="row"><label><input type="checkbox" data-setting="showStrategy" ${st.showStrategy ? 'checked' : ''}> Show behind-the-scenes notes (HOH targets, secret powers, alliances)</label></div>
     <div class="row"><label><input type="checkbox" data-setting="powersExpireOnEviction" ${st.powersExpireOnEviction ? 'checked' : ''}> Secret powers expire when their holder leaves the house</label></div>
+    <div class="row"><label>Weekly odds accuracy</label><select data-setting="oddsSims">${[[30, 'Fast (30 simulations)'], [60, 'Normal (60 simulations)'], [120, 'Detailed (120 simulations)']].map(([v, l]) => `<option value="${v}" ${Number(st.oddsSims || 60) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    <h3>AI dialogue (optional)</h3>
+    <p class="note" style="text-align:left;margin:4px 0">The simulation, Live Feeds and Diary Rooms work without AI. To have a model rewrite the dialogue, deploy the included Cloudflare Worker (see README) and paste its URL here. Your API key stays in the Worker, never in this site.</p>
+    <div class="row"><label>AI endpoint URL</label><input type="text" data-setting="aiEndpoint" value="${e(st.aiEndpoint || '')}" placeholder="https://campbb-ai.yourname.workers.dev" style="flex:1"></div>
     <div class="stat" style="grid-template-columns:220px 1fr 60px"><label>Competition randomness</label><input type="range" min="0.4" max="2" step="0.1" value="${st.randomness}" data-setting="randomness"><span>${st.randomness}×</span></div>
     ${inGame ? '<div class="btns"><button class="btn" data-action="closeView">Back to the season</button></div>' : ''}
   </div>`;
