@@ -1,0 +1,175 @@
+// Pre-season editors: cast, stats, personalities, relationships, alliances, season options.
+import { escapeHtml as e } from '../core/util.js';
+import { TRAITS, suggestTraits } from '../cast/traits.js';
+import { REL_TYPES } from '../social/relationships.js';
+import { placeholderPortrait, makeHouseguest } from '../cast/defaults.js';
+
+const COMP = [['general', 'General'], ['skill', 'Skill'], ['physical', 'Physical'], ['endurance', 'Endurance'], ['mental', 'Mental']];
+const SOCIAL = [['social', 'Social'], ['strategic', 'Strategic'], ['likability', 'Likability'], ['loyalty', 'Loyalty'], ['deception', 'Deception'], ['temperament', 'Temperament']];
+const STAT_HELP = {
+  general: 'Overall competition ability (small modifier in every comp)', skill: 'Dexterity, precision, balance', physical: 'Strength, speed, athleticism',
+  endurance: 'Stamina and patience in long comps', mental: 'Memory, puzzles, logic, trivia', social: 'Ability to connect with people',
+  strategic: 'Planning, reading threats, decision quality', likability: 'How others (and viewers) warm to them', loyalty: 'How consistently they honor alliances',
+  deception: 'Ability to lie and conceal', temperament: 'Composure under pressure (low = volatile)',
+};
+
+const statRow = (hg, group, key, label) => `<div class="stat" title="${e(STAT_HELP[key])}"><label>${label}</label>
+  <input type="range" min="0" max="100" value="${hg[group][key]}" data-stat="${group}.${key}">
+  <input type="number" min="0" max="100" value="${hg[group][key]}" data-stat="${group}.${key}"></div>`;
+
+export function castEditor(app) {
+  const { cast } = app.setup;
+  const editing = cast.find(h => h.id === app.view.editing);
+  let html = `<p class="desc">Click a houseguest to edit their name, portrait, personality and stats. The default BB21 format uses <b>16</b> houseguests (you have ${cast.length}).</p>
+    <div class="btns">
+      <button class="btn" data-action="addHG">Add Houseguest</button>
+      <button class="btn" data-action="randomizeAll">Randomize All Stats</button>
+      <button class="btn" data-action="saveCast">Save Cast to Library</button>
+      <button class="btn" data-action="openCasts">Load Saved Cast</button>
+      <button class="btn" data-action="exportCast">Export Cast</button>
+      <button class="btn" data-action="importCast">Import Cast</button>
+      <button class="btn danger" data-action="resetCast">Reset to Default Cast</button>
+    </div>`;
+  if (app.view.castLibrary) html += castLibrary(app);
+  html += `<div class="grid">${cast.map(h => `<div class="hg clickable ${editing?.id === h.id ? 'selected' : ''}" data-action="editHG" data-id="${h.id}"><img src="${h.portrait}" alt="">${e(h.name)}<div class="sub" style="font-weight:normal;font-size:12px;color:#ccc">${e(h.traits.slice(0, 3).join(', '))}</div></div>`).join('')}</div>`;
+  if (editing) html += hgForm(editing);
+  return html;
+}
+
+function castLibrary(app) {
+  const list = app.castLibrary || [];
+  return `<div class="form"><h3>Saved casts</h3>${list.length ? list.map(c => `<div class="row"><b>${e(c.name)}</b> <span class="note" style="margin:0">${new Date(c.savedAt).toLocaleString()} · ${c.setup.cast.length} houseguests</span>
+    <button class="btn" data-action="loadCast" data-id="${c.id}">Load</button><button class="btn danger" data-action="deleteCast" data-id="${c.id}">Delete</button></div>`).join('') : '<p class="note">No saved casts yet.</p>'}
+    <div class="btns"><button class="btn" data-action="closeCasts">Close</button></div></div>`;
+}
+
+function hgForm(h) {
+  return `<div class="form" id="hgform">
+    <div class="row" style="align-items:flex-start;gap:18px">
+      <div class="portrait-edit"><img src="${h.portrait}" alt=""><div class="btns" style="justify-content:flex-start">
+        <label class="btn" style="display:inline-block">Upload<input type="file" accept="image/*" data-upload="${h.id}" style="display:none"></label>
+        <button class="btn" data-action="resetPortrait" data-id="${h.id}">Default</button></div></div>
+      <div style="flex:1;min-width:260px">
+        <div class="row"><label>Name</label><input type="text" data-field="name" value="${e(h.name)}" style="flex:1"></div>
+        <div class="row"><label>Nickname</label><input type="text" data-field="nickname" value="${e(h.nickname)}">
+          <label>Gender</label><select data-field="gender">${[['M', 'Male'], ['F', 'Female'], ['NB', 'Non-binary']].map(([v, l]) => `<option value="${v}" ${h.gender === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+        <label>Description / personality</label>
+        <textarea data-field="description">${e(h.description)}</textarea>
+        <div class="row"><button class="btn" data-action="suggestTraits" data-id="${h.id}">Detect traits from description</button><span class="note" style="margin:0">Traits change how they nominate, vote, react and (in Phase 3) talk.</span></div>
+      </div>
+    </div>
+    <h3>Personality traits</h3>
+    <div class="traits">${TRAITS.map(t => `<label><input type="checkbox" data-trait="${t}" ${h.traits.includes(t) ? 'checked' : ''}> ${t}</label>`).join('')}</div>
+    <div class="row" style="align-items:flex-start;gap:30px">
+      <div style="flex:1;min-width:280px"><h3>Competition stats</h3>${COMP.map(([k, l]) => statRow(h, 'comp', k, l)).join('')}</div>
+      <div style="flex:1;min-width:280px"><h3>Social &amp; strategic stats</h3>${SOCIAL.map(([k, l]) => statRow(h, 'social', k, l)).join('')}</div>
+    </div>
+    <h3>Voice (used by Live Feeds and Diary Room)</h3>
+    <div class="row"><label>Catchphrases</label><input type="text" data-field="voice.catchphrases" value="${e((h.voice?.catchphrases || []).join('; '))}" style="flex:1" placeholder="separate with semicolons"></div>
+    <div class="row"><label>Profanity</label><input type="number" min="0" max="100" data-field="voice.profanity" value="${h.voice?.profanity ?? 30}">
+      <label>Humor</label><input type="number" min="0" max="100" data-field="voice.humor" value="${h.voice?.humor ?? 40}">
+      <label>Talkativeness</label><input type="number" min="0" max="100" data-field="voice.verbosity" value="${h.voice?.verbosity ?? 50}"></div>
+    <div class="btns">
+      <button class="btn" data-action="randomizeHG" data-id="${h.id}">Randomize Stats</button>
+      <button class="btn" data-action="resetHG" data-id="${h.id}">Reset Stats</button>
+      <button class="btn danger" data-action="removeHG" data-id="${h.id}">Remove Houseguest</button>
+      <button class="btn" data-action="closeEdit">Done</button>
+    </div></div>`;
+}
+
+export function relationshipEditor(app) {
+  const { cast, relationships } = app.setup;
+  const focus = cast.find(h => h.id === app.view.relFocus) || cast[0];
+  if (!focus) return '<p>Add houseguests first.</p>';
+  const opt = (sel) => Object.entries(REL_TYPES).map(([k, v]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${v.label}</option>`).join('');
+  const entry = (a, b) => relationships?.[a]?.[b] || { type: 'acquaintance', aff: REL_TYPES.acquaintance.aff, trust: REL_TYPES.acquaintance.trust, unset: true };
+  const rows = cast.filter(h => h.id !== focus.id).map(o => {
+    const ab = entry(focus.id, o.id), ba = entry(o.id, focus.id);
+    const cell = (x, a, b) => `<td><select data-rel="${a}|${b}|type">${opt(x.type)}</select></td>
+      <td><input type="number" min="-100" max="100" value="${x.aff}" data-rel="${a}|${b}|aff" title="Closeness (-100 to 100)"></td>
+      <td><input type="number" min="0" max="100" value="${x.trust}" data-rel="${a}|${b}|trust" title="Trust (0 to 100)"></td>`;
+    return `<tr><td><img src="${o.portrait}"> ${e(o.nickname)}</td>${cell(ab, focus.id, o.id)}<td><button class="btn" data-action="mirrorRel" data-a="${focus.id}" data-b="${o.id}" title="Make the relationship mutual">⇄</button></td>${cell(ba, o.id, focus.id)}</tr>`;
+  }).join('');
+  return `<p class="desc">Relationships are <b>one-directional</b>: how ${e(focus.nickname)} sees someone can differ from how they see ${e(focus.nickname)}. Pick a type to load sensible defaults, then fine-tune closeness (−100 to 100) and trust (0 to 100). ⇄ copies the left side to the right to make it mutual. Anything left as "Acquaintances" gets random first impressions.</p>
+    <div class="grid">${cast.map(h => `<div class="hg tiny clickable ${h.id === focus.id ? 'selected' : ''}" data-action="relFocus" data-id="${h.id}"><img src="${h.portrait}">${e(h.nickname)}</div>`).join('')}</div>
+    <div class="form"><table class="rel-table"><tr><th></th><th colspan="3">How ${e(focus.nickname)} sees them</th><th></th><th colspan="3">How they see ${e(focus.nickname)}</th></tr>
+    <tr><th>Houseguest</th><th>Type</th><th>Close</th><th>Trust</th><th></th><th>Type</th><th>Close</th><th>Trust</th></tr>${rows}</table>
+    <div class="btns"><button class="btn danger" data-action="clearRels">Clear all relationships</button></div></div>`;
+}
+
+export function allianceEditor(app) {
+  const { cast, alliances } = app.setup;
+  const types = [['strategic', 'Strategic alliance'], ['friendship', 'Friendship alliance'], ['final2', 'Final Two deal']];
+  return `<p class="desc">Create alliances that exist before the season begins. Alliances can overlap, be secret, or be Final Two deals. Members each start with their own loyalty level, and alliances can grow, fracture or dissolve during the season. (Showmances, ride-or-dies and other personal bonds are set in Relationships.)</p>
+    <div class="btns"><button class="btn" data-action="addAlliance">Add Alliance</button></div>
+    ${alliances.map((a, i) => `<div class="form" style="margin-bottom:12px">
+      <div class="row"><label>Name</label><input type="text" data-al="${i}|name" value="${e(a.name)}">
+        <select data-al="${i}|type">${types.map(([v, l]) => `<option value="${v}" ${a.type === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        <label><input type="checkbox" data-al="${i}|secret" ${a.secret ? 'checked' : ''}> Secret</label>
+        <button class="btn danger" data-action="removeAlliance" data-idx="${i}">Delete</button></div>
+      <div class="grid">${cast.map(h => `<div class="hg tiny clickable ${a.members.includes(h.id) ? 'selected' : ''}" data-action="alToggle" data-idx="${i}" data-id="${h.id}"><img src="${h.portrait}">${e(h.nickname)}</div>`).join('')}</div>
+      ${a.members.length < 2 ? '<p class="err">An alliance needs at least two members.</p>' : ''}</div>`).join('') || '<p class="note">No pre-season alliances.</p>'}`;
+}
+
+export function optionsEditor(app, inGame = false) {
+  const st = inGame ? app.season.settings : app.setup.settings;
+  return `<div class="form">
+    ${inGame ? '' : `<div class="row"><label>Season name</label><input type="text" data-setup="name" value="${e(app.setup.name)}"></div>
+    <div class="row"><label>Random seed</label><input type="text" data-setup="seed" value="${e(app.setup.seed || '')}" placeholder="blank = random"><span class="note" style="margin:0">Same cast + same seed = same season.</span></div>`}
+    <div class="row"><label>America's votes (Field Trip, Prankster)</label><select data-setting="americaVotes"><option value="simulate" ${st.americaVotes === 'simulate' ? 'selected' : ''}>Simulated from popularity</option><option value="manual" ${st.americaVotes === 'manual' ? 'selected' : ''}>I'll choose</option></select></div>
+    <div class="row"><label><input type="checkbox" data-setting="afhEnabled" ${st.afhEnabled ? 'checked' : ''}> America's Favorite Houseguest</label></div>
+    <div class="row"><label><input type="checkbox" data-setting="showStrategy" ${st.showStrategy ? 'checked' : ''}> Show behind-the-scenes notes (HOH targets, secret powers, alliances)</label></div>
+    <div class="row"><label><input type="checkbox" data-setting="powersExpireOnEviction" ${st.powersExpireOnEviction ? 'checked' : ''}> Secret powers expire when their holder leaves the house</label></div>
+    <div class="stat" style="grid-template-columns:220px 1fr 60px"><label>Competition randomness</label><input type="range" min="0.4" max="2" step="0.1" value="${st.randomness}" data-setting="randomness"><span>${st.randomness}×</span></div>
+    ${inGame ? '<div class="btns"><button class="btn" data-action="closeView">Back to the season</button></div>' : ''}
+  </div>`;
+}
+
+export function beginScreen(app) {
+  const problems = validateSetup(app.setup);
+  return `<p class="desc">Ready to move into Camp BB? The season follows the Big Brother 21 format: Camp Director and Hit the Road, Whacktivities, Camp Comeback, Have-Nots in Weeks 4–5, America's Field Trip, Prank Week, the double eviction, a three-part Final HOH and a nine-person jury.</p>
+    <div class="grid">${app.setup.cast.map(h => `<div class="hg small"><img src="${h.portrait}">${e(h.name)}</div>`).join('')}</div>
+    ${problems.map(p => `<p class="err">${e(p)}</p>`).join('')}
+    ${problems.length ? '' : '<p><a class="proceed" data-action="beginSeason">Begin the season.</a></p>'}`;
+}
+
+export function validateSetup(setup) {
+  const out = [];
+  if (setup.cast.length !== 16) out.push(`The BB21 format needs exactly 16 houseguests (currently ${setup.cast.length}).`);
+  const names = setup.cast.map(h => h.name.trim().toLowerCase());
+  if (names.some(n => !n)) out.push('Every houseguest needs a name.');
+  if (new Set(names).size !== names.length) out.push('Two houseguests share the same name.');
+  for (const a of setup.alliances) if (a.members.length < 2) out.push(`Alliance "${a.name}" needs at least two members.`);
+  return out;
+}
+
+export function newHouseguest(cast) {
+  const i = cast.length;
+  const h = makeHouseguest('New Houseguest ' + (i + 1), 'F', '', ['friendly'], i);
+  h.id = 'hg_' + Date.now().toString(36) + i;
+  return h;
+}
+
+export function resetPortrait(h, i) { h.portrait = placeholderPortrait(h.name, i); h.portraitIsPlaceholder = true; }
+
+export function resizeImage(file, size = 240) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const c = document.createElement('canvas'); c.width = size; c.height = size;
+        const ctx = c.getContext('2d');
+        const sq = Math.min(img.width, img.height);
+        ctx.drawImage(img, (img.width - sq) / 2, Math.max(0, (img.height - sq) / 3), sq, sq, 0, 0, size, size);
+        resolve(c.toDataURL('image/jpeg', 0.86));
+      };
+      img.onerror = reject;
+      img.src = reader.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+export { suggestTraits };
