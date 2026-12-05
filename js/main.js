@@ -6,6 +6,8 @@ import { proceed } from './game/engine.js';
 import { renderPage, pageSubtitle } from './ui/pages.js';
 import * as UI from './ui/setup.js';
 import { statsScreen, profileScreen, seasonsScreen } from './ui/screens.js';
+import { feedsScreen, episodesScreen, popularityScreen, oddsScreen } from './ui/feeds.js';
+import { enhanceFeedDay, enhanceDiaries } from './narrative/ai.js';
 import * as DB from './storage/db.js';
 import { escapeHtml as e, deepClone, clamp } from './core/util.js';
 import { REL_TYPES } from './social/relationships.js';
@@ -73,17 +75,23 @@ function renderLeft() {
   } else {
     const s = app.season;
     const viewPage = app.view.kind === 'page' ? s.pages[app.view.idx] : null;
-    const selWeek = viewPage ? viewPage.week : app.view.week;
+    const selWeek = viewPage ? viewPage.week : (app.view.kind === 'feeds' || app.view.kind === 'episodes') ? app.view.week : null;
     for (const w of s.config.weeks) {
       const reached = w.n <= s.weekIndex && s.pages.some(p => p.week === w.n);
       const isSel = reached && w.n === selWeek;
       nav += `<span class="nav-week ${reached ? '' : 'future'} ${isSel ? 'current' : ''}" ${reached ? `data-action="gotoWeek" data-week="${w.n}"` : ''}>${e(w.label)}</span>`;
       if (isSel) {
+        const hasFeeds = s.feeds.some(f => f.week === w.n);
         nav += '<div class="nav-subs">' + s.pages.filter(p => p.week === w.n).map(p =>
-          `<span class="nav-sub ${viewPage && p.idx === viewPage.idx ? 'current' : ''}" data-action="gotoPage" data-idx="${p.idx}">${e(navLabel(p))}</span>`).join('') + '</div><div class="nav-sep"></div>';
+          `<span class="nav-sub ${viewPage && p.idx === viewPage.idx ? 'current' : ''}" data-action="gotoPage" data-idx="${p.idx}">${e(navLabel(p))}</span>`).join('')
+          + (hasFeeds ? `<span class="nav-sub ${app.view.kind === 'feeds' && app.view.week === w.n ? 'current' : ''}" data-action="weekFeeds" data-week="${w.n}">Live Feeds</span>` : '')
+          + (s.episodes[w.n] ? `<span class="nav-sub ${app.view.kind === 'episodes' && app.view.week === w.n ? 'current' : ''}" data-action="weekEpisodes" data-week="${w.n}">Episodes</span>` : '')
+          + '</div><div class="nav-sep"></div>';
       }
     }
-    nav += `<span class="nav-week ${app.view.kind === 'stats' ? 'current' : ''}" data-action="stats">Statistics</span>`;
+    for (const [k, l] of [['feeds', 'Live Feeds'], ['episodes', 'Episodes'], ['popularity', 'Popularity'], ['odds', 'Weekly Odds'], ['stats', 'Statistics']]) {
+      nav += `<span class="nav-week ${app.view.kind === k ? 'current' : ''}" data-action="${k}">${l}</span>`;
+    }
   }
   return logo + `<nav class="box">${nav}</nav>`;
 }
@@ -140,6 +148,10 @@ function renderCenter() {
     return titleBoxes(tabTitle) + `<div class="page">${body}</div>`;
   }
   const s = app.season;
+  if (v.kind === 'feeds') return titleBoxes('Live Feeds') + `<div class="page">${feedsScreen(app)}</div>`;
+  if (v.kind === 'episodes') return titleBoxes('Episodes') + `<div class="page">${episodesScreen(app)}</div>`;
+  if (v.kind === 'popularity') return titleBoxes('Popularity') + `<div class="page">${popularityScreen(app)}</div><a class="proceed" data-action="closeView">Back to the season.</a>`;
+  if (v.kind === 'odds') return titleBoxes('Weekly Odds') + `<div class="page">${oddsScreen(app)}</div><a class="proceed" data-action="closeView">Back to the season.</a>`;
   if (v.kind === 'stats') return titleBoxes('Statistics') + `<div class="page">${statsScreen(s)}</div><a class="proceed" data-action="closeView">Back to the season.</a>`;
   if (v.kind === 'profile') return titleBoxes(s.cast[v.id].name) + `<div class="page">${profileScreen(s, v.id)}</div><a class="proceed" data-action="stats">Back to Statistics.</a>`;
   const pg = s.pages[v.idx];
@@ -320,6 +332,40 @@ const actions = {
     else app.view = { kind: 'setup', tab: 'cast' };
   },
   advanced() { app.view = { kind: 'advanced' }; },
+  feeds() { if (!app.season) return; const last = app.season.feeds[app.season.feeds.length - 1]; app.view = { kind: 'feeds', week: last?.week || 1, day: last?.day }; },
+  weekFeeds(el) { const w = Number(el.dataset.week); const f = app.season.feeds.filter(x => x.week === w); app.view = { kind: 'feeds', week: w, day: f[0]?.day }; },
+  feedWeek(el) { const w = Number(el.dataset.week); const f = app.season.feeds.filter(x => x.week === w); app.view = { ...app.view, week: w, day: f[0]?.day }; },
+  feedDay(el) { app.view = { ...app.view, week: Number(el.dataset.week), day: Number(el.dataset.day) }; },
+  feedFilter(el) { app.view = { ...app.view, filter: el.dataset.filter }; },
+  expandAll() { app.view = { ...app.view, expandAll: !app.view.expandAll }; },
+  toggleOriginal() { app.view = { ...app.view, showOriginal: !app.view.showOriginal }; },
+  episodes() { if (!app.season) return; const ws = Object.keys(app.season.episodes).map(Number); app.view = { kind: 'episodes', week: ws.length ? Math.max(...ws) : 1, ep: 0 }; },
+  weekEpisodes(el) { app.view = { kind: 'episodes', week: Number(el.dataset.week), ep: 0 }; },
+  epWeek(el) { app.view = { ...app.view, week: Number(el.dataset.week), ep: 0 }; },
+  epPick(el) { app.view = { ...app.view, ep: Number(el.dataset.ep) }; },
+  popularity() { if (app.season) app.view = { kind: 'popularity' }; },
+  popPick(el) { app.view = { ...app.view, i: Number(el.dataset.i) }; },
+  odds() { if (app.season) app.view = { kind: 'odds' }; },
+  oddsPick(el) { app.view = { ...app.view, i: Number(el.dataset.i) }; },
+  async aiDay(el) {
+    const s = app.season; const feed = s.feeds.find(f => f.day === Number(el.dataset.day));
+    if (!feed || !s.settings.aiEndpoint) return;
+    app.aiStatus = 'Contacting the AI endpoint…'; render();
+    try {
+      const r = await enhanceFeedDay(s, feed, s.settings.aiEndpoint, (i, t) => { app.aiStatus = `Rewriting scene ${i} of ${t}…`; render(); });
+      app.aiStatus = `Done: ${r.ok} scenes rewritten${r.rejected ? `, ${r.rejected} rejected by the continuity validator (original kept)` : ''}${r.failed ? `, ${r.failed} failed to reach the endpoint` : ''}.`;
+    } catch (err) { app.aiStatus = 'AI rewrite failed: ' + err.message; }
+    touch(true);
+  },
+  async aiDiaries(el) {
+    const s = app.season; const w = Number(el.dataset.week);
+    if (!s.settings.aiEndpoint) return;
+    const list = s.diaries.filter(d => d.week === w);
+    app.aiStatus = 'Contacting the AI endpoint…'; render();
+    const r = await enhanceDiaries(s, list, s.settings.aiEndpoint, (i, t) => { app.aiStatus = `Rewriting Diary Room ${i} of ${t}…`; render(); });
+    app.aiStatus = `Done: ${r.ok} Diary Room sessions rewritten${r.rejected ? `, ${r.rejected} rejected by the validator` : ''}${r.failed ? `, ${r.failed} failed` : ''}.`;
+    touch(true);
+  },
 
   // seasons
   async saveSeason() {
@@ -394,9 +440,10 @@ document.addEventListener('click', async (ev) => {
   if (!fn) return;
   ev.preventDefault();
   app.msg = '';
+  if (!['aiDay', 'aiDiaries'].includes(el.dataset.action)) app.aiStatus = '';
   await fn(el, ev);
   render();
-  if (['proceed', 'gotoPage', 'gotoWeek', 'confirmPick', 'simulatePick', 'beginSeason', 'stats', 'profile'].includes(el.dataset.action)) window.scrollTo({ top: 0 });
+  if (['proceed', 'gotoPage', 'gotoWeek', 'confirmPick', 'simulatePick', 'beginSeason', 'stats', 'profile', 'feeds', 'weekFeeds', 'feedDay', 'episodes', 'weekEpisodes', 'epPick', 'popularity', 'odds'].includes(el.dataset.action)) window.scrollTo({ top: 0 });
 });
 
 document.addEventListener('input', (ev) => {
@@ -449,7 +496,7 @@ document.addEventListener('change', async (ev) => {
   }
   if (el.dataset.setting && el.type !== 'range') {
     const st = app.mode === 'game' ? app.season.settings : app.setup.settings;
-    st[el.dataset.setting] = el.type === 'checkbox' ? el.checked : el.value;
+    st[el.dataset.setting] = el.type === 'checkbox' ? el.checked : el.dataset.setting === 'oddsSims' ? Number(el.value) : el.value.trim();
     touch(app.mode === 'game'); render(); return;
   }
   if (el.dataset.field === 'gender') { touch(); }
