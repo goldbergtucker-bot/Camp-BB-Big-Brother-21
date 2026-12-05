@@ -19,10 +19,10 @@ function compat(s, a, b) {
   return c;
 }
 
-export function weeklyDrift(s, rng) {
+export function weeklyDrift(s, rng, opts = {}) {
   const ids = activeIds(s);
   for (const a of ids) {
-    for (const b of ids) {
+    for (const b of (opts.decayOnly ? [] : ids)) {
       if (a === b) continue;
       const shared = alliancesOf(s, a).some(al => al.members.includes(b)) ? 2 : 0;
       const r = getRel(s, a, b);
