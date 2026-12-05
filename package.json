@@ -1,0 +1,6 @@
+{
+  "name": "Big Brother 21",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node tests/run-seasons.mjs 500" }
+}
