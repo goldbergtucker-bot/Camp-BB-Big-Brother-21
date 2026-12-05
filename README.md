@@ -1,3 +1,4 @@
+[README.md](https://github.com/user-attachments/files/35909499/README.md)
 [README.md](https://github.com/user-attachments/files/35902115/README.md)
 # Camp BB Simulator — Big Brother 21 format
 
@@ -13,14 +14,6 @@ It's a static site with no build step and no dependencies.
 - **GitHub Pages:** push the folder to a repository, then go to Settings → Pages → Deploy from branch → `main` / root. The `.nojekyll` file is already included.
 
 Progress autosaves to the browser's IndexedDB after every step, so refreshing the page doesn't lose anything. **Save Season** stores a named copy under **Your Seasons**. **Export/Import** moves seasons and casts between browsers as JSON files, with portraits included.
-
-## Tests
-
-```
-node tests/run-seasons.mjs 500
-```
-
-This simulates 500 complete seasons, half with the default cast and half with randomized casts and stats. For every step it checks the BB21 rules: HOH eligibility, nominee counts, immunity, six Veto players, legal replacements, voter eligibility, Whacktivity sign-ups, power windows, the Field Trip and Prankster restrictions, Camp Comeback size, jury size, unique placements 1–16, and that saves survive a JSON round-trip.
 
 ## Architecture
 
@@ -43,9 +36,36 @@ js/
 - **Decisions come from each houseguest's own view.** Nominations, Veto use, replacements, votes, power usage, Final HOH choice and jury votes are all made from that person's relationships (affinity and trust, which can be one-sided), alliance loyalty, grudges, debts, perceived threats and personality-derived weights. Perception gets noisier as the Strategic stat drops.
 - **Game events have consequences.** Nominations, backdoors, Veto saves, betrayal votes, Have-Not picks and banishment all change relationships, grudges, alliance loyalty, mood and popularity, and those changes feed into later decisions and the jury vote.
 
-## Roadmap
+## What's in the simulator
 
-- **Phase 3:** a scene-based social engine and Live Feeds. It will replace `social/drift.js`. Conversations, fights, gossip and campaigning become the source of relationship and knowledge changes. Fact propagation adds who-knows-what tracking.
-- **Phase 3–4:** an AI dialogue layer through a serverless proxy, so no API key ships in the frontend. It comes with a validator that checks generated text against game state and each houseguest's knowledge, and falls back to a local renderer when needed.
-- **Phase 4:** episodes and Diary Room sessions, built from logged scenes.
-- **Phase 5:** popularity driven by individual scenes, plus Monte Carlo winner odds and written assessments.
+- **Game:** the full BB21 format, from the Camp Director vote and Hit the Road through the three-part Final HOH, jury vote and America's Favorite.
+- **Live Feeds:** 16–38 timestamped highlights per day. Every entry is a simulated interaction that changes the game: conversations, strategy, alliance meetings, HOH-room pitches, campaigning, gossip, lies, leaks, overheard whispers, confrontations, fights where onlookers take sides, apologies, breakdowns, comforting, showmances, and everyday life. You can filter by type and expand the full dialogue.
+- **Knowledge system:** each fact (who is targeting whom, HOH plans, backdoors, secret powers, alliances, promises, votes, lies) records exactly who knows it. Information only spreads through conversations, so a houseguest can be backdoored without knowing.
+- **Consequences:** what happens on the feeds feeds back into the game. Lobbying changes HOH targets, campaigning and promises change votes, leaks create grudges, exposed lies wreck trust, and alliances form, weaken and dissolve.
+- **Diary Room:** sessions are recorded at the moment they happen, in each houseguest's own voice, using only what they know at that point.
+- **Episodes:** three per week (HoH & Nominations, Power of Veto, Live Eviction), plus a double-eviction episode, the Final HOH and the Finale. Each transcript is edited from real events, feed scenes and Diary Room sessions, aired in the order they happened.
+- **Popularity:** a weekly score, rank and change for every houseguest, plus the moments behind each change.
+- **Weekly Odds:** after every eviction, the rest of the season is simulated 30–120 times from the exact current state. Each houseguest gets factor bars (competition, social, alliance, strategy, threat, eviction risk, jury potential) and a written assessment of what changed.
+
+## Optional AI dialogue (Cloudflare Worker)
+
+Everything works without AI. To have a model rewrite the feed dialogue and Diary Room sessions:
+
+1. Install Wrangler with `npm i -g wrangler`, then log in with `wrangler login`. A free Cloudflare account is enough.
+2. In the `worker/` folder:
+   - Set `ALLOWED_ORIGIN` in `wrangler.toml` to your site, e.g. `https://yourname.github.io`.
+   - Run `wrangler secret put ANTHROPIC_API_KEY` and paste your key.
+   - Run `wrangler deploy`.
+3. Copy the Worker URL into **Advanced Options → AI endpoint URL**.
+4. In **Live Feeds**, click *Rewrite this day's dialogue with AI*. In **Episodes**, click *Rewrite this week's Diary Rooms with AI*.
+
+The site sends the Worker a structured description of a scene that has already happened: who's present, their personalities, what each one knows, and the outcome. The model rewrites only the words. A validator checks every response: no speakers outside the scene, no names outside the scene's information, no secret powers or game events that didn't happen. Anything that fails keeps the simulated dialogue, and the reason is shown. Your API key stays in the Worker and is never in the website.
+
+## Editing styles
+
+The stylesheet is embedded in `index.html`, so the layout works even if the `css` folder goes missing. If you edit `css/style.css`, run `node tools/inline-css.mjs` to rebuild `index.html`.
+
+## Tests
+
+- `node tests/run-seasons.mjs 500`: fast rule checks across 500 seasons.
+- `node tests/run-seasons.mjs 20 --full`: also generates Live Feeds, Diary Rooms, episodes and odds, and checks them.
