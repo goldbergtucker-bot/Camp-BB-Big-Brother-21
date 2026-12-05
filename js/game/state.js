@@ -6,7 +6,7 @@ import { buildMatrix } from '../social/relationships.js';
 import { makeAlliance } from '../social/alliances.js';
 import { initPopularity } from '../analytics/popularity.js';
 
-export const STATE_VERSION = 1;
+export const STATE_VERSION = 2;
 
 export const DEFAULT_SETTINGS = {
   americaVotes: 'simulate',      // 'simulate' (from popularity) | 'manual'
@@ -14,6 +14,8 @@ export const DEFAULT_SETTINGS = {
   randomness: 1,                 // competition randomness multiplier (0.5–2)
   showStrategy: true,            // show behind-the-scenes HOH plans and reasons
   powersExpireOnEviction: true,
+  oddsSims: 60,
+  aiEndpoint: '',
 };
 
 export function emptyRecord() {
@@ -55,10 +57,16 @@ export function newSeasonState({ setup, config, settings = {}, seed, name }) {
     pending: null,
     finished: false,
     result: null,
+    facts: [], factSeq: 0,
+    feeds: [], socialDay: 0,
+    episodes: {}, diaries: [],
+    oddsHistory: [],
+    flirtCount: {},
+    fast: false,
   };
   for (const id of s.order) {
     s.hg[id] = { status: 'active', placement: null, evictedWeek: null, record: emptyRecord(), evictionVote: null, departureNote: null };
-    s.memory[id] = { grudges: {}, debts: {}, log: [], mood: 0, params: mindParams(cast[id]) };
+    s.memory[id] = newMemory(cast[id]);
   }
   s.rel = buildMatrix(castArr, setup.relationships || {}, rng);
   s.alliances = (setup.alliances || []).map((a, i) => makeAlliance({ ...a, id: a.id || 'al_pre_' + i, day: 1, preset: true }));
@@ -68,7 +76,20 @@ export function newSeasonState({ setup, config, settings = {}, seed, name }) {
   return s;
 }
 
+export function newMemory(hg) {
+  return { grudges: {}, debts: {}, log: [], mood: 0, params: mindParams(hg), pitches: {}, campaign: {}, secretsToTell: [] };
+}
+
+// Bring older saves up to the current shape.
+export function migrate(s) {
+  s.facts ||= []; s.feeds ||= []; s.socialDay ||= 0; s.episodes ||= {}; s.diaries ||= []; s.oddsHistory ||= []; s.flirtCount ||= {};
+  for (const id of Object.keys(s.memory || {})) { const m = s.memory[id]; m.pitches ||= {}; m.campaign ||= {}; m.secretsToTell ||= []; }
+  s.version = STATE_VERSION;
+  return s;
+}
+
 export function attachConfig(s, config) {
+  migrate(s);
   Object.defineProperty(s, 'config', { value: config, enumerable: false, writable: true, configurable: true });
   return s;
 }
