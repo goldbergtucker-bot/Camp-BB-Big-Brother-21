@@ -4,6 +4,7 @@
 import { clamp } from '../core/util.js';
 import { PROTECT_WEIGHT, getRel } from '../social/relationships.js';
 import { allianceBond } from '../social/alliances.js';
+import { believesTargeted } from '../social/knowledge.js';
 
 export const activeIds = (s) => Object.keys(s.hg).filter(id => s.hg[id].status === 'active');
 const P = (s, id) => s.memory[id].params;
@@ -38,13 +39,16 @@ export function targetScore(s, rng, v, t, opts = {}) {
   const n = activeIds(s).length;
   const grudge = (s.memory[v].grudges[t] || 0) / 100;
   // v's read on how t feels about them — noisy unless v is perceptive.
-  const perceivedHostility = clamp((-back.aff / 100) + rng.normal(0, p.noise) + (has(s, v, 'paranoid') ? 0.12 : 0), -1, 1);
+  const believed = s.facts ? believesTargeted(s, v, t) : 0;   // learned through conversations
+  const perceivedHostility = Math.max(believed, clamp((-back.aff / 100) + rng.normal(0, p.noise) + (has(s, v, 'paranoid') ? 0.12 : 0), -1, 1));
+  const pitched = (s.memory[v].pitches?.[t] || 0) / 100 * (0.5 + p.conformity);   // others lobbying v
   let score = p.wPersonal * (-r.aff / 100)
     + p.wThreat * th.total * (n <= 8 ? 1.3 : 1)
     + p.wGrudge * grudge
     + p.wDanger * Math.max(0, perceivedHostility)
     - protectOf(s, v, t)
-    + (1 - r.trust / 100) * 0.15;
+    + (1 - r.trust / 100) * 0.15
+    + pitched;
   if (n <= 7) { // jury threat: likable, social players win juries
     const juryT = (s.cast[t].social.likability + s.cast[t].social.social) / 200;
     score += p.wThreat * juryT * 0.35;
@@ -57,7 +61,7 @@ export function rankTargets(s, rng, v, candidates) {
   return candidates.map(t => ({ id: t, score: targetScore(s, rng, v, t) })).sort((a, b) => b.score - a.score);
 }
 
-function reasonFor(s, v, t) {
+export function reasonFor(s, v, t) {
   const r = getRel(s, v, t);
   const g = s.memory[v].grudges[t] || 0;
   const th = threatOf(s, t);
@@ -144,6 +148,9 @@ export function chooseEvictionVote(s, rng, voter, nominees, ws, prefs) {
     if (ws.plan?.target === n && getRel(s, voter, ws.hoh).aff > 25) sc += 0.12 + p.conformity * 0.1;
     // House consensus pressure.
     if (prefs) sc += p.conformity * (prefs[n] || 0) * 0.6;
+    // Campaigning from the Live Feeds, and promises made in conversation.
+    sc -= (s.memory[voter].campaign?.[n] || 0) / 100;
+    if (s.facts?.some(f => !f.retired && f.truth && f.kind === 'promise' && f.holder === voter && f.target === n && f.what === 'their vote')) sc -= 0.35 * p.loyalty;
     return { id: n, sc };
   });
   scores.sort((a, b) => b.sc - a.sc);
