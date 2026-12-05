@@ -1,0 +1,11 @@
+name = "campbb-ai"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+MODEL = "claude-haiku-5-5"
+# Set this to your GitHub Pages origin, e.g. "https://yourname.github.io"
+ALLOWED_ORIGIN = "*"
+
+# The API key is a secret — never put it in this file:
+#   npx wrangler secret put ANTHROPIC_API_KEY
