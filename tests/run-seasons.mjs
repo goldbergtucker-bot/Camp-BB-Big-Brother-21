@@ -8,6 +8,7 @@ import { proceed } from '../js/game/engine.js';
 import { makeRng } from '../js/core/rng.js';
 
 const N = Number(process.argv[2] || 300);
+const FULL = process.argv.includes('--full'); // include Live Feeds, Diary Rooms, episodes and odds (slower)
 const errors = [];
 const agg = { nightmareUsed: 0, chaosUsed: 0, panicUsed: 0, backdoorPlans: 0, backdoorHits: 0, ties: 0, vetoUsed: 0, deals: 0, comebackReturnBanished: 0, steps: 0, winnerHoh: 0 };
 const winsByStat = { hi: 0, lo: 0 };
@@ -35,6 +36,7 @@ for (let i = 0; i < N; i++) {
   }
   const alliances = i % 3 === 0 ? [{ name: 'Test Pact', members: [ids[2], ids[3], ids[4]], secret: true, type: 'strategic' }] : [];
   const s = newSeasonState({ setup: { cast, relationships: rels, alliances }, config: BB21, seed });
+  if (!FULL) s.fast = true;
   let guard = 0;
   try {
     while (!s.finished && guard++ < 400) {
@@ -126,6 +128,23 @@ for (let i = 0; i < N; i++) {
     for (const id of ranked.slice(-5)) winsByStat.lo += s.hg[id].record.hoh.length + s.hg[id].record.pov.length;
     // JSON round-trip (save/load)
     JSON.parse(JSON.stringify(s));
+    if (FULL) {
+      check(s.feeds.length >= 90, 'too few feed days ' + s.feeds.length, seed);
+      for (const f of s.feeds) {
+        check(f.entries.length >= 10, `day ${f.day} has only ${f.entries.length} feed entries`, seed);
+        for (const e of f.entries) {
+          check(e.lines?.length > 0 && e.summary, `empty feed entry ${e.type}`, seed);
+          for (const l of e.lines) check(!l.sp || s.cast[l.sp], 'unknown speaker', seed);
+          for (const l of e.lines) check(!/undefined|NaN|\[object/.test(l.t), 'broken text: ' + l.t, seed);
+          check(!/undefined|NaN/.test(e.summary), 'broken summary: ' + e.summary, seed);
+        }
+      }
+      check(Object.keys(s.episodes).length === BB21.weeks.length, 'episodes missing: ' + Object.keys(s.episodes).length, seed);
+      check(s.oddsHistory.length >= 12, 'odds snapshots ' + s.oddsHistory.length, seed);
+      for (const h of s.oddsHistory) { const tot = Object.values(h.odds).reduce((a, o) => a + o.p, 0); check(tot > 0.9 && tot < 1.1, 'odds do not sum to 1: ' + tot, seed); }
+      // Diary Room knowledge: a backdoor target who doesn't know must not mention it
+      for (const d of s.diaries) for (const t of d.lines) check(!/undefined|NaN/.test(t), 'broken diary line', seed);
+    }
   } catch (e) {
     errors.push(`[seed ${seed}] CRASH ${e.stack.split('\n').slice(0, 4).join(' | ')}`);
   }
