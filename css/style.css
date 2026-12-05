@@ -133,6 +133,51 @@ summary { cursor: pointer; color: var(--link); font-weight: bold; text-align: ce
 .placements .hg { --portrait: 92px; width: 112px; font-size: 14px; }
 .placements .hg .sub { font-size: 13px; }
 
+/* Live Feeds, Episodes, Popularity, Odds */
+.chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 8px auto; max-width: 900px; }
+.chip { border: 1px solid #8d8681; padding: 3px 9px; font-size: 13px; font-weight: bold; cursor: pointer; color: #e8e8e8; background: rgba(0,0,0,0.2); }
+.chip:hover { border-color: var(--link); color: var(--link); }
+.chip.on { border-color: var(--sel); color: var(--sel); }
+img.mini { width: 24px; height: 24px; object-fit: cover; vertical-align: middle; border: 1px solid #111; margin-right: 2px; }
+.feedlist { max-width: 900px; margin: 0 auto; text-align: left; }
+details.feed { max-width: none; margin: 0; border-bottom: 1px solid #5f5752; padding: 7px 4px; }
+details.feed > summary { text-align: left; color: #f2f2f2; font-weight: normal; list-style: none; line-height: 1.5; font-size: 15px; }
+details.feed > summary::-webkit-details-marker { display: none; }
+details.feed[open] > summary { color: #fff; }
+.ftime { color: var(--sel); font-weight: bold; white-space: nowrap; margin-right: 4px; }
+.fsum { font-weight: normal; }
+.dialogue { margin: 6px 0 4px 18px; padding: 6px 10px; border-left: 3px solid var(--link); background: rgba(0,0,0,0.18); font-size: 15px; }
+.ln { margin: 3px 0; line-height: 1.4; }
+.ln b { color: var(--link); }
+.ln.act { color: var(--muted); font-style: italic; }
+.badge.hot { color: var(--red); border-color: var(--red); }
+.transcript { max-width: 860px; margin: 10px auto; text-align: left; background: rgba(0,0,0,0.18); border: 2px solid #77706b; padding: 10px 18px; }
+.transcript h2 { text-align: center; font-size: 20px; margin: 6px 0 12px; }
+.narr { color: #ddd; font-style: italic; }
+.narr b { font-style: normal; color: var(--sel); }
+.dr { border: 1px solid #6f6762; background: rgba(40,60,90,0.35); padding: 6px 10px; margin: 10px 0; }
+.dr p { margin: 4px 0 4px 30px; font-size: 15px; }
+.drlabel { font-size: 11px; letter-spacing: 2px; color: #9ed4ff; font-weight: bold; }
+.evt { border-left: 4px solid var(--sel); padding: 4px 10px; margin: 10px 0; background: rgba(0,0,0,0.15); }
+.evtitle { font-weight: bold; color: var(--sel); text-transform: uppercase; font-size: 13px; letter-spacing: 1px; }
+.scene { margin: 10px 0; padding: 4px 0; }
+.stime { font-size: 12px; color: var(--muted); font-weight: bold; }
+.ssum { margin: 2px 0 4px; font-weight: bold; }
+td.up { color: var(--green); } td.down { color: var(--red); }
+.oddsgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; text-align: left; margin: 10px auto; max-width: 1000px; }
+.oddscard { background: rgba(0,0,0,0.22); border: 2px solid #77706b; padding: 8px 10px; }
+.oc-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.oc-head img { width: 54px; height: 54px; object-fit: cover; border: 2px solid #111; }
+.oc-name { font-weight: bold; font-size: 16px; }
+.oc-tier { font-size: 13px; font-weight: bold; color: var(--muted); }
+.tier-Frontrunner { color: var(--green); } .tier-Strongcontender { color: #b8e08a; } .tier-Indanger { color: var(--red); }
+.oc-pct { margin-left: auto; font-size: 26px; font-weight: bold; color: var(--sel); }
+.fbar { display: grid; grid-template-columns: 120px 1fr 30px; gap: 6px; align-items: center; font-size: 12px; margin: 2px 0; }
+.track { background: #222; height: 8px; display: block; }
+.fill { background: var(--link); height: 8px; display: block; }
+.fill.warn { background: #e0a050; }
+.oc-text { font-size: 13px; line-height: 1.4; color: #e6e6e6; margin: 6px 0 2px; }
+
 @media (max-width: 1100px) {
   :root { --portrait: 90px; }
   #left, #right { width: 210px; flex-basis: 210px; }
