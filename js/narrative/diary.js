@@ -9,6 +9,7 @@ import { alliancesOf } from '../social/alliances.js';
 import { bond, classify } from '../social/bonds.js';
 import { openConflicts } from '../social/conflicts.js';
 import { styleOf } from './phrases.js';
+import { validateDiary } from '../game/continuity.js';
 
 const n = (s, id) => s.cast[id].nickname;
 const listNames = (a) => a.length <= 1 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
@@ -309,6 +310,23 @@ export function diarySession(s, rng, id, moment, extra = {}) {
     const lead = fresh(s, rng, id, [`My target? ${T}.`, `If I had the key tomorrow, ${T} goes up.`, `The name I keep coming back to is ${T}.`, `${T} has to go, and soon.`, `Long term? ${T}.`, wins >= 2 ? `${T} has won ${wins} competitions. That number scares me.` : null, `Week ${s.weekIndex}, and I already know who I'd take a shot at: ${T}.`, `Everybody's looking at the wrong person. The one who worries me is ${T}.`].filter(Boolean));
     add(`${lead} ${why} ${how}`);
   }
+  // 7) A look ahead: the vote, the next competition, or what this week is doing to them.
+  if (rng.chance(0.7)) {
+    const noms = (ws.nominees || []).filter(x => s.hg[x]?.status === 'active');
+    const hohN = ws.hoh && ws.hoh !== id ? n(s, ws.hoh) : null;
+    const opts = [];
+    if (noms.length === 2 && !noms.includes(id)) {
+      const [a, b] = noms;
+      const lean = (getRel(s, id, a).aff + protectOf(s, id, a) * 50) - (getRel(s, id, b).aff + protectOf(s, id, b) * 50);
+      const out = lean > 0 ? b : a, keep = lean > 0 ? a : b;
+      opts.push(`If the vote were today, I'd be voting to evict ${n(s, out)}. ${n(s, keep)} is ${getRel(s, id, keep).aff > 35 ? 'my friend' : 'more useful to me'}.`, `Thursday's vote is ${n(s, a)} versus ${n(s, b)}, and I still haven't told either of them the truth.`, `${n(s, out)} has been campaigning to me nonstop. It isn't working.`);
+    }
+    if (noms.includes(id)) opts.push(`Every conversation I have this week is a campaign speech. I'm exhausted.`, `I'm going to talk to every single voter before Thursday, even the ones who hate me.`);
+    if (hohN) opts.push(`Whatever ${hohN} does with this HOH is going to decide my whole week.`, `${hohN} has the power right now, so I'm staying close to the HOH room — but not too close.`);
+    if (!ws.hoh) opts.push(`The next HOH is everything. I'm not going home without fighting for it.`, `If I win the next HOH, the house is going to see a completely different version of me.`);
+    opts.push(`Day ${ws.day || s.socialDay}. I've lost track of what week it is, but I know exactly who I trust.`, `Some days in here are about the game. Today I just tried to stay sane.`, `My family is watching, and I want them to be proud of how I'm playing.`, `I keep telling myself: be patient, be quiet, be ready.`, `The house is changing every day. I have to change with it.`);
+    add(fresh(s, rng, id, opts));
+  }
   if (rng.chance(0.55)) add(fresh(s, rng, id, COLOR[style] || COLOR.chill));
   return { id, week: s.weekIndex, day: ws.day, moment, lines: out };
 }
@@ -316,5 +334,8 @@ export function diarySession(s, rng, id, moment, extra = {}) {
 export function recordDiary(s, rng, id, moment, extra) {
   if (s.fast || !s.hg[id]) return;
   const d = diarySession(s, rng, id, moment, extra);
-  if (d.lines.length) s.diaries.push(d);
+  d.pageIdx = s.pages.length;
+  if (extra?.about) d.about = extra.about;
+  if (extra?.voteDay) d.voteDay = true;
+  if (d.lines.length && !validateDiary(s, d).length) s.diaries.push(d);
 }
