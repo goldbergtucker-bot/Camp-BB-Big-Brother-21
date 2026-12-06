@@ -7,10 +7,10 @@ const pic = (s, id) => `<img class="mini" src="${s.cast[id].portrait}" alt="" ti
 const FILTERS = {
   all: () => true,
   game: x => ['strategy', 'hohPitch', 'alliance', 'allianceForm', 'final2', 'campaign', 'gossip', 'leak', 'paranoia', 'speculation', 'voteTalk', 'comeback'].includes(x.type),
-  drama: x => ['fight', 'confrontation', 'apology', 'reaction', 'joke'].includes(x.type) && x.drama >= 1.5,
-  emotional: x => ['breakdown', 'comfort', 'homesick', 'bonding', 'aftermath'].includes(x.type),
+  drama: x => x.type === 'conflict' || (['fight', 'confrontation', 'apology', 'reaction'].includes(x.type) && x.drama >= 1.5) || x.drama >= 3,
+  emotional: x => ['emotional', 'friendship', 'personal', 'breakdown', 'comfort', 'homesick', 'bonding', 'aftermath'].includes(x.type),
   showmance: x => x.type === 'flirt',
-  social: x => ['chat', 'cooking', 'workout', 'hangout', 'chores', 'joke', 'hohRoom', 'haveNot'].includes(x.type),
+  social: x => ['activity', 'group', 'solo', 'chat', 'cooking', 'workout', 'hangout', 'chores', 'joke', 'hohRoom', 'haveNot', 'celebration'].includes(x.type),
 };
 const FILTER_LABELS = { all: 'Everything', game: 'Game talk', drama: 'Drama', emotional: 'Emotional', showmance: 'Showmance', social: 'Everyday life' };
 
@@ -49,35 +49,38 @@ export function feedsScreen(app) {
 
 export function episodesScreen(app) {
   const s = app.season;
-  const weeks = Object.keys(s.episodes).map(Number).sort((a, b) => a - b);
-  if (!weeks.length) return `<p class="desc">Episodes air once a week is complete. Finish Week 1 to watch the premiere.</p>`;
+  const weeks = Object.keys(s.episodes).map(Number).filter(w => (s.episodes[w] || []).length).sort((a, b) => a - b);
+  if (!weeks.length) return `<p class="desc">Episodes air as the game reaches each broadcast. Premiere Part 1 airs once the Camp Director has banished four campers.</p>`;
   const w = weeks.includes(app.view.week) ? app.view.week : weeks[weeks.length - 1];
   const eps = s.episodes[w];
   const epIdx = Math.min(app.view.ep || 0, eps.length - 1);
   const ep = eps[epIdx];
   const tabs = weeks.map(x => `<span class="chip ${x === w ? 'on' : ''}" data-action="epWeek" data-week="${x}">${e(s.config.weeks[x - 1].label)}</span>`).join('');
-  const epTabs = eps.map((x, i) => `<span class="chip ${i === epIdx ? 'on' : ''}" data-action="epPick" data-ep="${i}">${e(x.title)}</span>`).join('');
+  const epTabs = eps.map((x, i) => `<span class="chip ${i === epIdx ? 'on' : ''}" data-action="epPick" data-ep="${i}">${x.number ? `Ep. ${x.number}: ` : ''}${e(x.title)}</span>`).join('');
   const seg = g => {
+    if (g.k === 'act') return `<h3 class="ep-act">${e(g.title)}</h3>`;
+    if (g.k === 'cliff') return `<p class="narr ep-cliff"><b>NEXT TIME:</b> <i>${e(g.text)}</i></p>`;
     if (g.k === 'narration') return `<p class="narr"><b>NARRATOR:</b> ${e(g.text)}</p>`;
-    if (g.k === 'host') return `<p class="narr"><b>HOST:</b> ${e(g.text)}</p>`;
+    if (g.k === 'host') return `<p class="narr"><b>JULIE:</b> ${e(g.text)}</p>`;
     if (g.k === 'dr') {
       const d = typeof g.ref === 'number' ? s.diaries[g.ref] : null;
       const lines = d?.aiLines || g.lines;
-      return `<div class="dr"><div class="drlabel">DIARY ROOM</div>${pic(s, g.id)} <b>${e(s.cast[g.id].name)}</b>${lines.map(t => `<p>"${e(t)}"</p>`).join('')}</div>`;
+      return `<div class="dr"><div class="drlabel">${g.intro ? 'MEET THE HOUSEGUEST' : 'DIARY ROOM'}</div>${pic(s, g.id)} <b>${e(s.cast[g.id].name)}</b>${lines.map(t => `<p>"${e(t)}"</p>`).join('')}</div>`;
     }
-    if (g.k === 'event') return `<div class="evt"><div class="evtitle">${e(g.title)}</div>${g.text ? `<p>${e(g.text)}</p>` : ''}${g.lines ? linesHtml(s, g.lines) : ''}</div>`;
+    if (g.k === 'event') return `<div class="evt"><div class="evtitle">${e(g.title)}</div>${g.text ? `<p>${e(g.text)}</p>` : ''}${(g.paras || []).map(p => `<p>${e(p)}</p>`).join('')}${g.lines ? linesHtml(s, g.lines) : ''}</div>`;
     if (g.k === 'scene') {
       const f = g.ref ? s.feeds.find(x => x.day === g.ref.day) : null;
       const entry = f?.entries[g.ref.i];
       const lines = entry?.aiLines || g.lines;
-      return `<div class="scene"><div class="stime">${g.day ? 'Day ' + g.day + ' · ' : ''}${e(g.time)}</div><p class="ssum">${e(g.summary)}</p>${linesHtml(s, lines)}</div>`;
+      return `<div class="scene"><div class="stime">${g.day ? 'Day ' + g.day + ' · ' : ''}${e(g.time || '')}</div><p class="ssum">${e(g.summary)}</p>${linesHtml(s, lines)}</div>`;
     }
     return '';
   };
+  const total = Object.values(s.episodes).flat().length;
   const ai = s.settings.aiEndpoint ? `<div class="btns"><button class="btn" data-action="aiDiaries" data-week="${w}">Rewrite this week's Diary Rooms with AI</button></div>${app.aiStatus ? `<p class="msg">${e(app.aiStatus)}</p>` : ''}` : '';
-  return `<p class="desc">Weekly episodes edited from the season's real events, Live Feeds and Diary Room sessions. Nothing is invented for TV: the editor only chooses, orders and narrates what happened.</p>
+  return `<p class="desc">Episodes follow the real Big Brother 21 broadcast schedule — a two-part premiere, then Sunday (HOH &amp; nominations), Wednesday (Veto) and Thursday (live eviction) shows. Each one is edited from what actually happened: the game, the Live Feeds from the days it covers, and Diary Rooms that reflect only what each houseguest knew at the time. ${total} episode${total === 1 ? '' : 's'} aired so far.</p>
     <div class="chips">${tabs}</div><div class="chips">${epTabs}</div>${ai}
-    <div class="transcript"><h2>${e(ep.title)}</h2>${ep.segments.map(seg).join('')}</div>`;
+    <div class="transcript"><h2>${ep.number ? `Episode ${ep.number}: ` : ''}${e(ep.title)}</h2><p class="note" style="margin-top:0">${ep.words ? `${ep.words.toLocaleString()} words` : ''}${ep.days ? ` · Days ${ep.days[0]}–${ep.days[1]}` : ''}</p>${ep.segments.map(seg).join('')}</div>`;
 }
 
 export function popularityScreen(app) {
