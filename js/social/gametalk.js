@@ -97,7 +97,7 @@ const SHAPES = {
     const learned = [];
     if (theirs.length && getRel(s, b, a).trust > 45) {
       const f = rng.pick(theirs); learn(s, f, a, b); learned.push(f.id);
-      lines.push(L(s, rng, b, `${cap(factFor(s, f, b, a))}. That's from a good source.`, { mood: 'whisper' }), P(s, rng, a, 'question'));
+      lines.push(L(s, rng, b, `${cap(factFor(s, f, b, a))}. That's from a good source.`, { mood: 'whisper' }), P(s, rng, a, 'infoReact'));
     } else lines.push(P(s, rng, b, 'deflect'));
     if (mine.length && getRel(s, a, b).trust > 55) {
       const f = rng.pick(mine); learn(s, f, b, a); learned.push(f.id);
@@ -161,7 +161,7 @@ GAMETALK.hohPitch = (s, ctx, rng) => {
     addGrudge(s, H, intel.holder, 25, 'is targeting them', ctx.day);
     s.memory[H].pitches[intel.holder] = clamp((s.memory[H].pitches[intel.holder] || 0) + 20, 0, 70);
     bondEvent(s, H, v, { strategic: 6 }, ctx.day, `${n(s, v)} warned ${n(s, H)} who was gunning for them`);
-    lines.push(L(s, rng, v, `I need to tell you something, and you can't say it came from me.`), L(s, rng, v, `${cap(factFor(s, intel, v, H))}.`, { mood: 'whisper' }), P(s, rng, H, 'question'), L(s, rng, v, `I'm just telling you what I heard. Do what you want with it.`), P(s, rng, H, 'vent', { n: n(s, intel.holder), g: 'wants me out' }));
+    lines.push(L(s, rng, v, `I need to tell you something, and you can't say it came from me.`), L(s, rng, v, `${cap(factFor(s, intel, v, H))}.`, { mood: 'whisper' }), P(s, rng, H, 'infoReact'), L(s, rng, v, `I'm just telling you what I heard. Do what you want with it.`), P(s, rng, H, 'vent', { n: n(s, intel.holder), g: 'wants me out' }));
     summary = `${n(s, v)} goes up to the HOH room and tells ${n(s, H)} that ${factText(s, intel)}. ${n(s, H)} is rattled.`;
     T = intel.holder;
   } else if (shape === 'safety') {
@@ -169,7 +169,7 @@ GAMETALK.hohPitch = (s, ctx, rng) => {
     lines.push(L(s, rng, v, `I'll be straight with you. I'm scared I'm going up. What do I need to do?`), P(s, rng, H, 'deflect'), L(s, rng, v, `I can give you ${offer}. I mean that.`), P(s, rng, H, getRel(s, H, v).aff > 0 ? 'unsure' : 'deflect'));
     const p = addFact(s, { kind: 'promise', holder: v, target: H, what }); learn(s, p, v, 'self'); learn(s, p, H, v);
     bondEvent(s, H, v, { strategic: 3 }, ctx.day, `${n(s, v)} offered a deal for safety`, false);
-    summary = `A nervous ${n(s, v)} goes to HOH ${n(s, H)} to plead for safety, offering ${offer}. ${n(s, H)} doesn't commit.`;
+    summary = `A nervous ${n(s, v)} goes to HOH ${n(s, H)} to plead for safety, offering ${what === 'their vote' ? 'a vote next week' : what === 'information' ? 'to pass along everything ' + n(s, v) + ' hears' : 'a promise never to nominate ' + n(s, H)}. ${n(s, H)} doesn't commit.`;
   } else {
     T = rankTargets(s, rng, v, ctx.active.filter(x => x !== v && x !== H && !(ctx.phase === 'preVeto' && ctx.noms.includes(x))))[0]?.id;
     if (!T) return null;
@@ -208,7 +208,7 @@ GAMETALK.gossip = (s, ctx, rng) => {
   const canLie = s.cast[a].social.deception > 60 && s.cast[a].social.strategic > 50 && s.hg[c].status === 'active' && s.hg[b].status === 'active';
   if (dmg && rng.chance(0.6)) {
     learn(s, dmg, b, a);
-    lines.push(L(s, rng, a, rng.pick([`Did you know this?`, `I wasn't going to tell you, but you should know.`, `Promise you won't react.`])), L(s, rng, a, `${cap(factFor(s, dmg, a, b))}.`, { mood: 'whisper' }), P(s, rng, b, dmg.target === b ? 'annoyed' : 'question'), L(s, rng, a, `I'm just saying. Watch ${n(s, c)}.`));
+    lines.push(L(s, rng, a, rng.pick([`Did you know this?`, `I wasn't going to tell you, but you should know.`, `Promise you won't react.`])), L(s, rng, a, `${cap(factFor(s, dmg, a, b))}.`, { mood: 'whisper' }), P(s, rng, b, dmg.target === b ? 'annoyed' : 'infoReact'), L(s, rng, a, `I'm just saying. Watch ${n(s, c)}.`));
     if (dmg.target === b) { addGrudge(s, b, c, 25, 'is targeting them', ctx.day); raiseConflict(s, b, c, dmg.kind === 'promise' ? 'promise' : 'leak', ctx.day, { severity: 25, knownBy: [a] }); }
     return { type: 'gossip', who: [a, b], about: c, where, summary: `${n(s, a)} tells ${n(s, b)} that ${factText(s, dmg)}.`, lines, drama: 2, tags: ['information'], facts: [dmg.id] };
   }
@@ -287,13 +287,13 @@ GAMETALK.campaign = (s, ctx, rng) => {
   } else if (shape === 'underBus') {
     const dirt = s.facts.find(f => !f.retired && knows(f, N) && !knows(f, V) && f.holder === other && ['targetOf', 'promise', 'alliance', 'power'].includes(f.kind));
     lines.push(L(s, rng, N, `Look at the two of us. ${cap(reasonLine(s, rng, N, other))}.`));
-    if (dirt) { learn(s, dirt, V, N); facts.push(dirt.id); lines.push(L(s, rng, N, `And you should know — ${factFor(s, dirt, N, V)}.`, { mood: 'whisper' }), P(s, rng, V, 'question')); if (dirt.target === V) { addGrudge(s, V, other, 20, 'is targeting them', ctx.day); extra += 8; } }
+    if (dirt) { learn(s, dirt, V, N); facts.push(dirt.id); lines.push(L(s, rng, N, `And you should know — ${factFor(s, dirt, N, V)}.`, { mood: 'whisper' }), P(s, rng, V, 'infoReact')); if (dirt.target === V) { addGrudge(s, V, other, 20, 'is targeting them', ctx.day); extra += 8; } }
     else lines.push(L(s, rng, N, `If ${n(s, other)} stays, ${n(s, other)} comes after you. Not me — you.`), P(s, rng, V, 'unsure'));
     s.memory[V].pitches[other] = clamp((s.memory[V].pitches[other] || 0) + 6, 0, 60);
     extra += 4;
   } else if (shape === 'deal') {
     const offer = rng.pick([`If you keep me, I will never put you up. Not once.`, `Keep me, and I'm your vote next week. And the week after.`, `I'll give you everything I hear. Everything. You'll know this house better than anyone.`]);
-    lines.push(L(s, rng, N, offer), P(s, rng, V, 'question'), L(s, rng, N, `I'm serious. Write it down if you want.`));
+    lines.push(L(s, rng, N, offer), P(s, rng, V, 'infoReact'), L(s, rng, N, `I'm serious. Write it down if you want.`));
     const p = addFact(s, { kind: 'promise', holder: N, target: V, what: 'safety' }); learn(s, p, N, 'self'); learn(s, p, V, N);
     bondEvent(s, V, N, { strategic: 3 }, ctx.day, `${n(s, N)} offered a deal for ${n(s, V)}'s vote`, false);
     extra = 5;
@@ -309,11 +309,11 @@ GAMETALK.campaign = (s, ctx, rng) => {
     lines.push(L(s, rng, V, rng.pick([`You have my vote.`, `I'm keeping you. I mean it.`, `I've got you on Thursday.`])), P(s, rng, N, 'agree'));
     const p = addFact(s, { kind: 'promise', holder: V, target: N, what: 'their vote' }); learn(s, p, V, 'self'); learn(s, p, N, V);
     bondEvent(s, N, V, { strategic: 6 }, ctx.day, `${n(s, V)} promised ${n(s, N)} their vote`, false);
-    summary = `${n(s, N)} ${label} ${n(s, V)}. ${n(s, V)} promises their vote.`;
+    summary = `${n(s, N)} ${label} ${n(s, V)}. ${n(s, V)} promises ${({ M: 'his', F: 'her' })[s.cast[V].gender] || 'their'} vote.`;
   } else if (s.cast[V].social.deception > 58) {
     lines.push(L(s, rng, V, rng.pick([`Of course. I've got you.`, `Don't even worry about it.`, `You're good. Go to sleep.`])), A(`${n(s, N)} leaves relieved. ${n(s, V)} isn't voting that way.`));
     const p = addFact(s, { kind: 'promise', holder: V, target: N, what: 'their vote', truth: false, liar: V }); learn(s, p, V, 'self'); learn(s, p, N, V);
-    summary = `${n(s, N)} ${label} ${n(s, V)}. ${n(s, V)} promises their vote — and has no intention of keeping it.`;
+    summary = `${n(s, N)} ${label} ${n(s, V)}. ${n(s, V)} promises ${({ M: 'his', F: 'her' })[s.cast[V].gender] || 'their'} vote — and has no intention of keeping it.`;
   } else {
     lines.push(L(s, rng, V, rng.pick([`I hear you. I honestly don't know yet. I'll tell you before the vote.`, `I'm not going to lie to you. I'm undecided.`, `Let me sleep on it.`])), L(s, rng, N, rng.pick([`That's fair. Just think about it.`, `Okay. That's all I can ask.`, `I'll take undecided over no.`])));
     summary = `${n(s, N)} ${label} ${n(s, V)}, who won't commit either way.`;
