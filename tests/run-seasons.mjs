@@ -6,6 +6,7 @@ import { TRAITS } from '../js/cast/traits.js';
 import { newSeasonState } from '../js/game/state.js';
 import { proceed } from '../js/game/engine.js';
 import { makeRng } from '../js/core/rng.js';
+import { allEpisodes } from '../js/narrative/episodes.js';
 
 const N = Number(process.argv[2] || 300);
 const FULL = process.argv.includes('--full'); // include Live Feeds, Diary Rooms, episodes and odds (slower)
@@ -139,7 +140,39 @@ for (let i = 0; i < N; i++) {
           check(!/undefined|NaN/.test(e.summary), 'broken summary: ' + e.summary, seed);
         }
       }
-      check(Object.keys(s.episodes).length === BB21.weeks.length, 'episodes missing: ' + Object.keys(s.episodes).length, seed);
+      // Broadcast schedule (real BB21 order): 40 episodes, premiere split in two, finale last.
+      const eps = allEpisodes(s);
+      check(eps.length === 40, 'episode count ' + eps.length, seed);
+      check(eps[0]?.key === 'w1-p1' && eps[1]?.key === 'w1-p2', 'premiere is not split into Part 1 / Part 2', seed);
+      check(eps[eps.length - 1]?.kind === 'finale' && eps[eps.length - 2]?.kind === 'finalHoh1', 'Final HOH Part 1 / finale order', seed);
+      eps.forEach((e, i) => check(e.number === i + 1, 'episode numbering', seed));
+      const p1 = eps[0]?.segments || [];
+      check(p1.some(g => g.k === 'act' && g.title === 'The Camp Director') && p1.some(g => g.k === 'act' && g.title === 'Banishment') && !p1.some(g => g.k === 'act' && g.title === 'Hit the Road'), 'Premiere Part 1 content', seed);
+      check((eps[1]?.segments || []).some(g => g.k === 'act' && g.title === 'Hit the Road') && (eps[1]?.segments || []).some(g => g.k === 'act' && g.title === 'Color Wars'), 'Premiere Part 2 content', seed);
+      const de = eps.find(e => e.title.includes('Double Eviction'));
+      check(de && de.segments.some(g => g.k === 'act' && g.title === 'Double Eviction'), 'double eviction episode', seed);
+      const seen = new Set();
+      for (const e of eps) {
+        check(e.words >= 700, `episode ${e.number} too short (${e.words} words)`, seed);
+        for (const g of e.segments) {
+          const txt = [g.text, g.title, g.summary, ...(g.paras || []), ...(g.lines || []).map(l => typeof l === 'string' ? l : l.t)].filter(Boolean).join(' ');
+          check(!/undefined|NaN|\[object/.test(txt), `broken episode text in ${e.number}: ${txt.slice(0, 120)}`, seed);
+          if (g.k === 'scene' && g.ref) {
+            const key = g.ref.day + ':' + g.ref.i;
+            check(!seen.has(key), `scene aired twice (${key}) in episode ${e.number}`, seed);
+            seen.add(key);
+            check(g.ref.day >= e.days[0] - 1 && g.ref.day <= e.days[1], `episode ${e.number} airs a scene from day ${g.ref.day} outside days ${e.days}`, seed);
+          }
+        }
+      }
+      // Consistency: every eviction and competition winner on TV matches the game.
+      for (const pg of s.pages) {
+        if (pg.type === 'eviction') check(eps.some(e => e.segments.some(g => g.k === 'host' && g.text?.includes(`${s.cast[pg.data.evicted].name}, you have been evicted`))), `eviction of ${pg.data.evicted} never aired`, seed);
+        if (pg.type === 'competition' && pg.data.result?.winner && ['HoH Competition', 'PoV Competition'].includes(pg.title)) {
+          const w = s.cast[pg.data.result.winner].nickname;
+          check(eps.some(e => e.segments.some(g => g.k === 'event' && (g.paras || []).some(p => p.includes(`${w} wins`)) && g.title.includes(s.config.competitions[pg.data.comp].name))), `${pg.title} week ${pg.week} winner ${w} not shown`, seed);
+        }
+      }
       check(s.oddsHistory.length >= 12, 'odds snapshots ' + s.oddsHistory.length, seed);
       for (const h of s.oddsHistory) { const tot = Object.values(h.odds).reduce((a, o) => a + o.p, 0); check(tot > 0.9 && tot < 1.1, 'odds do not sum to 1: ' + tot, seed); }
       // Diary Room knowledge: a backdoor target who doesn't know must not mention it
