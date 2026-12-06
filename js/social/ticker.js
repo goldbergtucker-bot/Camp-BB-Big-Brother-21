@@ -310,8 +310,13 @@ export function tickerDay(s, rng, ctx) {
     const keys = Object.keys(weights).filter(k => (usedKinds[k] || 0) < (k === 'vetoScramble' || k === 'voteCount' ? 3 : 2));
     if (!keys.length) break;
     const k = rng.weighted(keys, x => weights[x]);
+    // The same kind of talk doesn't recur every day unless the game keeps it moving.
+    const last = (s.tickerLast ||= {})[k];
+    const cooldown = { finalTwo: 4, bothSides: 4, showmanceTalk: 4, threatRead: 3, feudTalk: 3, mustWin: 2 }[k] || 0;
+    if (last !== undefined && ctx.day - last < cooldown) { usedKinds[k] = 99; continue; }
     const e = T[k](s, rng, ctx);
     usedKinds[k] = (usedKinds[k] || 0) + 1;
+    if (e) s.tickerLast[k] = ctx.day;
     if (!e) continue;
     const sig = k + ':' + e.who.slice().sort().join(',');
     if (seen.has(sig) || seen.has(e.summary)) continue;
