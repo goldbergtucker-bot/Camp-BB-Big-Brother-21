@@ -3,6 +3,7 @@ import { escapeHtml as e, ordinal } from '../core/util.js';
 import { totals, leaders } from '../analytics/stats.js';
 import { portrait } from './pages.js';
 import { REL_TYPES } from '../social/relationships.js';
+import { describeBond } from '../social/bonds.js';
 
 const statusText = (s, id) => {
   const h = s.hg[id];
@@ -56,7 +57,26 @@ export function profileScreen(s, id) {
       <div class="column"><h3>Eviction votes cast</h3><table class="results"><tr><th>Week</th><th>Voted to evict</th><th></th></tr>${votes || '<tr><td colspan=3>None</td></tr>'}</table>
         <h3>Popularity</h3><table class="results">${pop || '<tr><td>No data yet</td></tr>'}</table></div>
       <div class="column"><h3>Relationships</h3><table class="results"><tr><th>With</th><th class="num">Feels</th><th class="num">Felt back</th><th></th></tr>${rels.map(relRow).join('')}</table></div>
-    </div>`;
+    </div>
+    ${bondSection(s, id, others)}`;
+}
+
+// What each closeness actually means: fun, personal trust, strategy, romance, or a recent betrayal.
+function bondSection(s, id, others) {
+  if (!s.bonds?.[id]) return '';
+  const p = s.profiles?.[id];
+  const close = others.map(o => ({ o, d: describeBond(s, id, o) })).filter(x => x.d.kind !== 'acquaintance').sort((a, b) => (b.d.strands.fun + b.d.strands.intimacy + b.d.strands.strategic + b.d.strands.romance + b.d.strands.betrayal) - (a.d.strands.fun + a.d.strands.intimacy + a.d.strands.strategic + a.d.strands.romance + a.d.strands.betrayal)).slice(0, 8);
+  const row = x => `<tr><td><img src="${s.cast[x.o].portrait}">${e(s.cast[x.o].nickname)}</td><td><b>${e(x.d.label)}</b>${x.d.jokes.length ? `<div class="note" style="margin:0">Inside joke: ${e(x.d.jokes[0])}</div>` : ''}</td><td class="num">${x.d.strands.fun}</td><td class="num">${x.d.strands.intimacy}</td><td class="num">${x.d.strands.strategic}</td><td class="num">${x.d.strands.romance}</td><td class="num">${x.d.strands.betrayal}</td><td style="font-size:12px;min-width:260px;text-align:left">${x.d.why.map(e).join('<br>')}</td></tr>`;
+  const cons = (s.conflicts || []).filter(c => c.a === id || c.b === id);
+  const conRow = c => { const o = c.a === id ? c.b : c.a; const last = c.events[c.events.length - 1]; return `<li><b>${e(s.cast[o].nickname)}</b> — started Day ${c.startedDay}: ${e(c.causes[0].full)}. ${c.ended ? 'Ended' : c.stage === 'resolved' ? 'Resolved' : 'Now: ' + e(c.stage)}${last ? ` (Day ${last.day}: ${e(last.summary)})` : ''}${c.apologies?.length ? ` · ${c.apologies.length} apolog${c.apologies.length > 1 ? 'ies' : 'y'}` : ''}${c.influenced?.length ? ` · affected: ${e(c.influenced.map(x => x.what).join(', '))}` : ''}</li>`; };
+  const told = (s.disclosures?.[id] || []).map(d => `<li>${e(d.topic)} (told ${e(d.to.map(x => s.cast[x]?.nickname).join(', '))}, Day ${d.day}): "${e(d.text)}"</li>`).join('');
+  return `<div class="columns">
+    <div class="column" style="flex:2"><h3>What their relationships mean</h3><p class="note" style="margin:0 0 4px">Two bonds can have the same closeness score and mean very different things. Fun = laughs and hanging out; Trust = personal things shared; Game = strategic protection; Romance; Betrayal = recent hurt.</p>
+      <table class="results"><tr><th>With</th><th>Kind</th><th class="num">Fun</th><th class="num">Trust</th><th class="num">Game</th><th class="num">Romance</th><th class="num">Betrayal</th><th>Recent history</th></tr>${close.map(row).join('') || '<tr><td colspan=8>No close bonds yet</td></tr>'}</table></div>
+    <div class="column"><h3>Conflicts</h3><ul class="rounds">${cons.map(conRow).join('') || '<li>None</li>'}</ul>
+      ${p ? `<h3>Background</h3><p style="margin:2px 0">${e(p.occupation)} from ${e(p.hometown)}. Family: ${e(p.family)}. Why they're here: "I came here ${e(p.whyWin)}."</p>` : ''}
+      <h3>Personal stories shared</h3><ul class="rounds">${told || '<li>None yet</li>'}</ul></div>
+  </div>`;
 }
 
 export function seasonsScreen(app) {
