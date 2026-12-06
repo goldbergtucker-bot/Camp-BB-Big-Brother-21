@@ -10,12 +10,19 @@ import { alliancesOf, makeAlliance, allianceName, shakeLoyalty } from './allianc
 import { addFact, learn, knows, setTargetFact, believesTargeted, factText } from './knowledge.js';
 import { bump } from '../analytics/popularity.js';
 import { say, fill } from '../narrative/voice.js';
+import { lifeScene } from './life.js';
+import { GAMETALK } from './gametalk.js';
+import { conflictDay, raiseConflict } from './conflicts.js';
+import { bondEvent } from './bonds.js';
+import { diarySession } from '../narrative/diary.js';
 
 const n = (s, id) => s.cast[id].nickname;
 const mutual = (s, a, b) => Math.min(getRel(s, a, b).aff, getRel(s, b, a).aff);
 const has = (s, id, t) => s.cast[id].traits.includes(t);
 const mood = (s, id, d) => { const m = s.memory[id]; if (m) m.mood = clamp(m.mood + d, -100, 100); };
-const socialPool = (s) => Object.keys(s.hg).filter(id => s.hg[id].status === 'active' || s.hg[id].status === 'comeback');
+// Camp Comeback members live in the house — but only once the twist is revealed at the first live
+// eviction. Until then, the Night 1 loser is sequestered and out of sight.
+const socialPool = (s) => { const revealed = s.pages.some(p => p.type === 'eviction'); return Object.keys(s.hg).filter(id => s.hg[id].status === 'active' || (revealed && s.hg[id].status === 'comeback')); };
 
 const ROOMS = ['the kitchen', 'the backyard couches', 'the hammock', 'the pool', 'the Lakeside bedroom', 'the Canoe bedroom', 'the Campfire room', 'the lounge', 'the gym', 'the pool table', 'the bathroom', 'the storage room', 'the backyard swing'];
 const PRIVATE = ['the storage room', 'the Canoe bedroom', 'the hammock', 'the Lakeside bedroom', 'the backyard swing', 'the bathroom', 'the HOH room'];
@@ -65,6 +72,8 @@ function context(s, day) {
     yesterday: s.pages.filter(p => p.day === day - 1),
     active: activeIds(s), people: socialPool(s),
   };
+  ctx.lastEvicted = s.departures[s.departures.length - 1] || null;
+  ctx.used = {};
   ctx.phase = !ctx.hoh ? 'preHoh' : !ctx.nomsDone ? 'preNoms' : !ctx.ceremonyDone ? 'preVeto' : 'campaign';
   ctx.sad = ctx.people.filter(id => s.memory[id].mood < -30);
   return ctx;
@@ -239,7 +248,7 @@ SCENES.strategy = (s, ctx, rng, opts = {}) => {
   let outcome;
   if (bProtects && !deceptiveB) {
     lines.push(L(b, `I can't do ${n(s, T)}. ${n(s, T)} has been good to me.`), L(a, `Then who? Because it's them or it's one of us.`), L(b, `Just... let me think about it.`, { mood: 'sad' }));
-    adjust(s, a, b, -2, -4); outcome = 'disagree';
+    bondEvent(s, a, b, { strategic: -3 }, ctx.day, `${n(s, b)} refused to go after ${n(s, T)}`, false); outcome = 'disagree';
   } else if (bProtects && deceptiveB) {
     lines.push(L(b, `Yeah. ${n(s, T)}. I'm with you.`), A(`${n(s, b)} nods along — but ${n(s, b)} is close with ${n(s, T)}.`));
     outcome = 'fakeAgree';
@@ -247,7 +256,7 @@ SCENES.strategy = (s, ctx, rng, opts = {}) => {
   } else if (bScore > 0.15) {
     lines.push(L(b, rng.pick([`Thank God, I've been saying that.`, `I'm in. ${n(s, T)} has to go before jury.`, `Same page. We just need the numbers.`])));
     s.memory[b].pitches[T] = clamp((s.memory[b].pitches[T] || 0) + 10, 0, 60);
-    adjust(s, a, b, 3, 6); adjust(s, b, a, 3, 6); outcome = 'agree';
+    bondEvent(s, a, b, { strategic: 5 }, ctx.day, `agreed to target ${n(s, T)} together`); outcome = 'agree';
   } else {
     lines.push(L(b, `Maybe. I'm not there yet. I'd rather go after ${n(s, rankTargets(s, rng, b, others.filter(x => x !== T))[0]?.id || T)}.`), L(a, `Okay. Keep both on the table.`));
     s.memory[b].pitches[T] = clamp((s.memory[b].pitches[T] || 0) + 5 * (s.cast[a].social.social / 60), 0, 60);
@@ -260,6 +269,7 @@ SCENES.strategy = (s, ctx, rng, opts = {}) => {
     learn(s, promise, a, 'self'); learn(s, promise, b, a);
     const p2 = addFact(s, { kind: 'promise', holder: b, target: a, what: 'safety' }); learn(s, p2, a, b); learn(s, p2, b, 'self');
     lines.push(L(a, `If I win HOH, you're safe. No matter what.`), L(b, `Same. Swear on it.`));
+    bondEvent(s, a, b, { strategic: 6 }, ctx.day, 'promised each other safety');
   }
   // share another secret A knows (HOH plan, a power), if A trusts B enough
   const shareable = s.facts.filter(f => !f.retired && knows(f, a) && !knows(f, b) && f.kind !== 'targetOf' && f.holder !== b && f.target !== b && (f.kind !== 'power' || f.holder !== a || getRel(s, a, b).trust > 80));
@@ -285,7 +295,9 @@ SCENES.leak = (s, ctx, rng) => {
   learn(s, f, T, b);
   const { L, A } = mk(s, rng, true);
   addGrudge(s, T, a, 30, 'is targeting them', ctx.day);
-  adjust(s, T, a, -15, -25); adjust(s, T, b, 8, 12); mood(s, T, -15);
+  raiseConflict(s, T, a, 'leak', ctx.day, { severity: 30, knownBy: [b] });
+  bondEvent(s, T, b, { strategic: 6, intimacy: 3 }, ctx.day, `${n(s, b)} warned ${n(s, T)} they were a target`);
+  mood(s, T, -15);
   const lines = [A(`${n(s, b)} finds ${n(s, T)} alone.`), L(b, `I shouldn't tell you this. ${n(s, a)} wants you out. Like, actively.`, { mood: 'whisper' }), L(T, `${rng.pick(['Are you serious?', 'I KNEW it.', 'Wow. Okay.'])}`, { mood: 'angry' }), L(b, `Don't say it came from me.`), L(T, `I won't. But I'm not forgetting it either.`)];
   return { type: 'leak', who: [b, T], where: 'private', summary: `${n(s, b)} secretly tells ${n(s, T)} that ${n(s, a)} is targeting them. ${n(s, T)} is furious with ${n(s, a)}.`, lines, drama: 2.5, tags: ['information'], facts: [f.id] };
 };
@@ -306,14 +318,14 @@ SCENES.gossip = (s, ctx, rng) => {
   if (dmg && rng.chance(0.6)) {
     learn(s, dmg, b, a); facts.push(dmg.id);
     lines.push(L(a, `You know ${factText(s, dmg).replace(n(s, b), 'you')}, right?`, { mood: 'whisper' }), L(b, rng.pick(['Since when?', 'Who told you that?', 'Oh, that is VERY interesting.'])), L(a, `I'm just saying. Watch ${n(s, c)}.`));
-    if (dmg.target === b) { addGrudge(s, b, c, 25, 'is targeting them', ctx.day); adjust(s, b, c, -12, -20); }
+    if (dmg.target === b) { addGrudge(s, b, c, 25, 'is targeting them', ctx.day); raiseConflict(s, b, c, dmg.kind === 'promise' ? 'promise' : 'leak', ctx.day, { severity: 25, knownBy: [a] }); }
     else adjust(s, b, c, -4, -6);
     summary = `${n(s, a)} tells ${n(s, b)} that ${factText(s, dmg)}.`; drama = 2;
   } else if (canLie && rng.chance(0.3)) {
     const lie = addFact(s, { kind: 'targetOf', holder: c, target: b, truth: false, liar: a });
     learn(s, lie, a, 'self');
     const believes = rng.chance(getRel(s, b, a).trust / 100);
-    if (believes) { learn(s, lie, b, a); addGrudge(s, b, c, 20, 'is supposedly targeting them', ctx.day); adjust(s, b, c, -10, -15); }
+    if (believes) { learn(s, lie, b, a); addGrudge(s, b, c, 20, 'is supposedly targeting them', ctx.day); const cf = raiseConflict(s, b, c, 'leak', ctx.day, { severity: 20, knownBy: [a] }); if (cf) { cf.lieFactId = lie.id; cf.liar = a; } }
     lines.push(L(a, `I wasn't gonna say anything, but ${n(s, c)} said your name. Like, as the next one up.`, { mood: 'whisper' }), believes ? L(b, `Are you kidding me? After everything?`, { mood: 'angry' }) : L(b, `That doesn't sound like ${n(s, c)}. Did you hear that yourself?`), believes ? L(a, `I'm just looking out for you.`) : L(a, `...I mean, that's what I heard.`));
     summary = `${n(s, a)} tells ${n(s, b)} that ${n(s, c)} has been saying ${n(s, b)}'s name — which is a lie. ${believes ? `${n(s, b)} believes it.` : `${n(s, b)} is skeptical.`}`;
     drama = 2.4; facts.push(lie.id);
@@ -370,7 +382,7 @@ SCENES.campaign = (s, ctx, rng) => {
   if (lean < 0.05) {
     lines.push(L(V, `You have my vote. I mean it.`), L(N, `Thank you. I won't forget it.`));
     const p = addFact(s, { kind: 'promise', holder: V, target: N, what: 'their vote' }); learn(s, p, V, 'self'); learn(s, p, N, V);
-    adjust(s, N, V, 6, 10); summary = `${n(s, N)} campaigns to ${n(s, V)}, who promises their vote.`;
+    bondEvent(s, N, V, { strategic: 6 }, ctx.day, `${n(s, V)} promised ${n(s, N)} their vote`, false); summary = `${n(s, N)} campaigns to ${n(s, V)}, who promises their vote.`;
   } else if (s.cast[V].social.deception > 58) {
     lines.push(L(V, `Of course. I've got you.`), A(`${n(s, N)} leaves relieved. ${n(s, V)} isn't voting that way.`));
     const p = addFact(s, { kind: 'promise', holder: V, target: N, what: 'their vote', truth: false, liar: V }); learn(s, p, V, 'self'); learn(s, p, N, V);
@@ -405,7 +417,8 @@ SCENES.allianceMeeting = (s, ctx, rng) => {
     lines.push(L(mem[mem.length - 1], rng.pick([`Done. ${n(s, T)} it is.`, `I'm in. Nobody talk to ${n(s, T)} about it.`, `Same. Let's keep this tight.`])));
     for (const m of mem) al.loyalty[m] = clamp((al.loyalty[m] ?? 60) + 3, 0, 100);
   }
-  for (const a of mem) for (const b of mem) if (a !== b) adjust(s, a, b, 1.5, 2);
+  for (const a of mem) for (const b of mem) if (a < b) bondEvent(s, a, b, { strategic: 2 }, ctx.day, null);
+  // Anyone in the alliance who wasn't there may later feel excluded (handled when they find out).
   return { type: 'alliance', who: mem, where: 'private', summary: `${al.name} (${mem.map(m => n(s, m)).join(', ')}) meets and settles on ${n(s, T)} as the target${dissent ? `, but ${n(s, dissent)} pushes back` : ''}.`, lines, drama: 1.8, tags: ['strategy', 'alliance'], target: T };
 };
 
@@ -432,7 +445,7 @@ SCENES.allianceForm = (s, ctx, rng) => {
   const lines = [A(`${n(s, x)} gathers ${members.slice(1).map(m => n(s, m)).join(', ')} in ${rng.pick(PRIVATE)}.`), L(x, `I trust the people in this room. That's it. That's the list.`), L(members[1], `So what are we saying — we're a thing?`), L(x, `We're a thing. We need a name.`), L(members[members.length - 1], `${name.replace('The ', '')}.`), A('Everyone agrees. Hands in.')];
   const lukewarm = members.find(m => al.loyalty[m] < 40);
   if (lukewarm) lines.push(A(`${n(s, lukewarm)} goes along with it, but doesn't look sold.`));
-  for (const a of members) for (const b of members) if (a !== b) adjust(s, a, b, 4, 6);
+  for (const a of members) for (const b of members) if (a < b) bondEvent(s, a, b, { strategic: 8 }, ctx.day, `formed ${name} together`);
   return { type: 'allianceForm', who: members, where: 'private', summary: `${n(s, x)} forms a new alliance, ${name}, with ${members.slice(1).map(m => n(s, m)).join(', ')}${lukewarm ? ` (${n(s, lukewarm)} is only half in)` : ''}.`, lines, drama: 2, tags: ['alliance'] };
 };
 
@@ -448,7 +461,7 @@ SCENES.finalTwo = (s, ctx, rng) => {
   const f = addFact(s, { kind: 'alliance', allianceId: al.id, holder: a }); learn(s, f, a, 'self'); learn(s, f, b, a);
   const { L, A } = mk(s, rng, true);
   const lines = [A(`${n(s, a)} and ${n(s, b)} are alone at ${rng.pick(['the hammock', 'the backyard swing', 'the pool'])}.`), L(a, `Final two. You and me. I'm serious.`, { mood: 'whisper' }), L(b, `I've been wanting to say that for a week.`), L(a, `Nobody knows. Not even our alliance.`), L(b, `Pinky swear.`), A('They pinky swear.')];
-  adjust(s, a, b, 6, 10); adjust(s, b, a, 6, 10);
+  bondEvent(s, a, b, { strategic: 14, intimacy: 3 }, ctx.day, 'made a secret Final Two deal');
   return { type: 'final2', who: [a, b], where: 'private', summary: `${n(s, a)} and ${n(s, b)} make a secret Final Two deal.`, lines, drama: 1.8, tags: ['alliance'] };
 };
 
@@ -667,11 +680,18 @@ SCENES.paranoia = (s, ctx, rng) => {
   if (pair.length < 2) return null;
   const [a, b] = rng.sample(pair, 2, x => 1 + Math.max(0, -getRel(s, p, x).aff) / 20);
   const { L, A } = mk(s, rng, true);
-  const overheard = s.facts.find(f => !f.retired && f.target === p && knows(f, a) && !knows(f, p));
+  const overheard = s.facts.find(f => !f.retired && f.target === p && knows(f, a) && !knows(f, p) && s.hg[f.holder]?.status === 'active');
+  const secretGroup = !overheard && s.alliances.find(al => al.active && al.members.includes(a) && al.members.includes(b) && !al.members.includes(p) && alliancesOf(s, p).some(x => x.members.includes(a)));
+  if (secretGroup && rng.chance(0.4)) {
+    const f = s.facts.find(x => x.kind === 'alliance' && x.allianceId === secretGroup.id);
+    if (f) learn(s, f, p, 'overheard');
+    raiseConflict(s, p, a, 'exclusion', ctx.day, { severity: 22 });
+  }
   const lines = [A(`${n(s, p)} walks in on ${n(s, a)} and ${n(s, b)} whispering. They go quiet.`), L(p, `What are we talking about?`), L(a, `Nothing. Food.`), L(p, `Food. Okay.`, { mood: 'angry' })];
   let summary = `${n(s, p)} catches ${n(s, a)} and ${n(s, b)} whispering and gets paranoid.`;
   if (overheard && rng.chance(0.35)) {
     learn(s, overheard, p, 'overheard'); addGrudge(s, p, overheard.holder, 18, 'was caught plotting against them', ctx.day);
+    raiseConflict(s, p, overheard.holder, 'leak', ctx.day, { severity: 20 });
     lines.push(A(`Before they went quiet, ${n(s, p)} heard enough: "${factText(s, overheard)}."`));
     summary = `${n(s, p)} overhears ${n(s, a)} and ${n(s, b)} talking and learns that ${factText(s, overheard)}.`;
   }
@@ -703,7 +723,8 @@ function reactions(s, ctx, rng) {
       const h = d.result.winner;
       const friends = ctx.active.filter(x => x !== h && getRel(s, x, h).aff > 30).slice(0, 4);
       out.push({ type: 'hohRoom', who: [h, ...friends], where: 'the HOH room', summary: `${n(s, h)} reveals the HOH room — photos and a letter from home. ${friends.length ? friends.map(x => n(s, x)).join(', ') + ' pile onto the bed.' : 'Not many people come up.'}`, lines: [A(`${n(s, h)} opens the HOH room door.`), L(h, `Oh my God. My ${rng.pick(FAMILY)}. They sent ${rng.pick(['my dog\'s picture', 'my favorite candy', 'a letter', 'my old camp t-shirt'])}.`, { mood: 'sad' }), friends.length ? L(friends[0], `Read the letter! Read it!`) : A('It is quiet. A few people stay downstairs.'), L(h, `Okay, okay. I'm not crying. I'm crying.`)], drama: 1, slot: 'evening' });
-      for (const f of friends) { adjust(s, h, f, 3, 2); }
+      for (const f of friends) bondEvent(s, h, f, { fun: 3 }, ctx.day, null);
+      if (friends.length >= 2) out.push({ type: 'celebration', who: [h, ...friends], where: 'the HOH room', summary: `${friends.map(x => n(s, x)).join(', ')} celebrate ${n(s, h)}'s HOH win in the HOH room — jumping on the bed and raiding the snack basket.`, lines: [L(friends[0], `HOH! HOH! HOH!`), A(`${friends.map(x => n(s, x)).join(' and ')} jump on the bed. Someone opens the snack basket.`), L(friends[1], `Okay, but who gets to sleep up here tonight?`), L(h, `Nobody. It's mine. Okay, fine, ONE night.`)], drama: 0.9, slot: 'evening', tags: ['group'] });
     }
     if (pg.type === 'nominations') {
       for (const nom of (d.finalNominees || d.nominees).filter(x => (s.weekState.nominatedBy[x] || d.nominatedBy[x]) === 'hoh' && s.hg[x].status === 'active')) {
@@ -759,19 +780,22 @@ const SLOTS = [
   { name: 'evening', from: 18, to: 24, share: 0.3 },
   { name: 'late', from: 24, to: 28.5, share: 0.23 },
 ];
+// 'life' = activities, personal talks, groups, emotional moments, romance (social/life.js).
+// Conflicts develop separately as storylines (social/conflicts.js), not as random draws.
 const SLOT_WEIGHTS = {
-  morning: { smalltalk: 3, cooking: 3, workout: 2, chores: 2, gossip: 1, strategy: 1, homesick: 1, hangout: 1 },
-  afternoon: { hangout: 3, smalltalk: 2, strategy: 3, gossip: 2, hohPitch: 2, campaign: 2, joke: 1.5, twistTalk: 1, flirt: 1, workout: 1, comebackLobby: 1, paranoia: 1, leak: 1.2 },
-  evening: { cooking: 2, hangout: 2, strategy: 3, allianceMeeting: 2, campaign: 3, gossip: 2, confrontation: 1.6, fight: 0.25, comfort: 1.5, joke: 1, hohPitch: 1.5, apology: 1, allianceForm: 1, leak: 1.5 },
-  late: { lateNightTalk: 3, strategy: 3, allianceMeeting: 2, flirt: 2, breakdown: 1.5, comfort: 1.5, paranoia: 1.5, gossip: 1.5, finalTwo: 1, allianceForm: 1, confrontation: 1, leak: 1.2 },
+  morning: { life: 9, gossip: 0.6, strategy: 0.8, hohPitch: 0.5 },
+  afternoon: { life: 8, strategy: 1.8, gossip: 1.1, hohPitch: 1.2, campaign: 1.4, twistTalk: 0.5, comebackLobby: 0.6, paranoia: 0.5, leak: 0.8 },
+  evening: { life: 7, strategy: 2, allianceMeeting: 1.2, campaign: 2, gossip: 1, hohPitch: 1, allianceForm: 0.7, leak: 1 },
+  late: { life: 6.5, strategy: 2.2, allianceMeeting: 1.2, paranoia: 0.7, gossip: 0.8, finalTwo: 0.7, allianceForm: 0.7, leak: 0.8 },
 };
+SCENES.life = (s, ctx, rng, slot) => lifeScene(s, rng, ctx, slot);
+Object.assign(SCENES, GAMETALK); // varied game-talk conversations replace the original single-shape versions
 
 function weightsFor(s, ctx, slot) {
   const w = { ...SLOT_WEIGHTS[slot] };
   if (ctx.phase === 'campaign') { w.campaign = (w.campaign || 0.5) * 2.2; w.strategy = (w.strategy || 0) * 1.2; }
   if (ctx.phase === 'preNoms' || ctx.phase === 'preVeto') w.hohPitch = (w.hohPitch || 0.5) * 1.8;
   if (ctx.phase !== 'campaign' && ctx.phase !== 'preVeto') w.campaign = 0;
-  if (ctx.sad.length) { w.breakdown = (w.breakdown || 0.3) * (1 + ctx.sad.length * 0.4); w.comfort = (w.comfort || 0.3) * (1 + ctx.sad.length * 0.5); }
   if (s.weekIndex <= 2) { w.allianceForm = (w.allianceForm || 0.4) * 2; w.finalTwo = (w.finalTwo || 0.2) * 0.4; }
   if (ctx.active.length <= 6) { w.allianceForm = 0; w.allianceMeeting = (w.allianceMeeting || 0) * 0.5; }
   return w;
@@ -784,7 +808,7 @@ function timeLabel(h) {
   return `${h12}:${String(mm).padStart(2, '0')} ${ap}`;
 }
 
-const DAILY_CAP = { fight: 1, confrontation: 2, breakdown: 2, comfort: 2, allianceForm: 1, finalTwo: 1, flirt: 3, twistTalk: 1, paranoia: 2, campaign: 7, strategy: 7, hohPitch: 4, gossip: 5, apology: 2, leak: 2, homesick: 1, chores: 2, workout: 2, cooking: 2, joke: 2, lateNightTalk: 3, hangout: 3, smalltalk: 5, comebackLobby: 2, allianceMeeting: 2 };
+const DAILY_CAP = { life: 26, allianceForm: 1, finalTwo: 1, twistTalk: 1, paranoia: 1, campaign: 5, strategy: 4, hohPitch: 3, gossip: 3, leak: 2, comebackLobby: 1, allianceMeeting: 2 };
 
 export function simulateDay(s, rng, day) {
   const ctx = context(s, day);
@@ -796,30 +820,44 @@ export function simulateDay(s, rng, day) {
     const slot = SLOTS.find(x => x.name === (r.slot || 'afternoon'));
     r.hour = Math.max(rng.float(slot.from, slot.to), slot.name === 'afternoon' ? 13.2 : slot.from); entries.push(r);
   }
+  // Ongoing conflict storylines develop first (venting, confrontations, fights, apologies...).
+  for (const c of conflictDay(s, rng, ctx)) {
+    const slot = c.beat === 'publicFight' ? rng.pick([SLOTS[2], SLOTS[3]]) : rng.weighted(SLOTS, x => x.share);
+    c.hour = rng.float(slot.from, slot.to); entries.push(c);
+  }
   let guard = 0;
   const used = {}, pairsSeen = new Set();
-  if (entries.some(e => e.type === 'fight')) used.fight = 1;
   while (entries.length < target && guard++ < target * 5) {
     const slot = rng.weighted(SLOTS, x => x.share);
     const w = weightsFor(s, ctx, slot.name);
-    if (s.weekIndex % 2 === 1 && day % 3 === 0) w.fight = (w.fight || 0); // fights stay rare
     const keys = Object.keys(w).filter(k => w[k] > 0 && SCENES[k] && (used[k] || 0) < (DAILY_CAP[k] ?? 4));
     if (!keys.length) break;
     const type = rng.weighted(keys, k => w[k]);
     ctx.sad = ctx.people.filter(id => s.memory[id].mood < -30);
-    const e = SCENES[type](s, ctx, rng);
+    ctx.slotName = slot.name;
+    const e = SCENES[type](s, ctx, rng, slot.name);
     if (!e) continue;
-    const key = (['confrontation', 'fight', 'apology'].includes(e.type) ? 'conflict' : e.type) + ':' + e.who.slice(0, 2).sort().join('|');
+    const key = (e.activity || e.type) + ':' + e.who.slice(0, 2).sort().join('|');
     if (pairsSeen.has(key)) continue;
     pairsSeen.add(key);
     used[type] = (used[type] || 0) + 1;
-    if (e.type === 'fight') used.fight = (used.fight || 0) + 1;
     e.hour = rng.float(slot.from, slot.to);
     entries.push(e);
   }
   entries.sort((a, b) => a.hour - b.hour);
   for (const e of entries) { e.time = timeLabel(e.hour); delete e.slot; }
   s.feeds.push({ day, week: s.weekIndex, label: s.weekState?.label, entries });
+  // Diary Room sessions recorded that day by the people at the center of its biggest moments,
+  // so episodes can air reactions that reflect only what was known on that day.
+  const big = entries.filter(e => (e.who || []).length >= 2 && e.who.slice(0, 2).every(x => s.hg[x]?.status === 'active')).sort((a, b) => b.drama - a.drama).slice(0, 4);
+  for (const e of big) {
+    for (const [a, b] of [[e.who[0], e.who[1]], [e.who[1], e.who[0]]]) {
+      if (s.diaries.some(d => d.day === day && d.id === a)) continue;
+      const d = diarySession(s, rng, a, 'storyline', { about: b });
+      d.day = day; d.week = s.weekIndex; d.about = b;
+      if (d.lines.length) s.diaries.push(d);
+    }
+  }
 }
 
 // Weekly: alliances strengthen or erode with the relationships inside them. Members who have
