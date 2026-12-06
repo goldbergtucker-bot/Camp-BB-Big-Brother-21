@@ -1,3 +1,4 @@
+[README.md](https://github.com/user-attachments/files/35950127/README.md)
 [README.md](https://github.com/user-attachments/files/35927711/README.md)
 [README.md](https://github.com/user-attachments/files/35909499/README.md)
 [README.md](https://github.com/user-attachments/files/35902115/README.md)
@@ -70,6 +71,11 @@ The stylesheet is embedded in `index.html`, so the layout works even if the `css
 
 - `node tests/run-seasons.mjs 500`: fast rule checks across 500 seasons.
 - `node tests/run-seasons.mjs 20 --full`: also generates Live Feeds, Diary Rooms, episodes and odds, and checks them.
+  It also checks nomination motives and speeches, and enforces the 10,000-word episode minimum (episode-length failures are reported separately).
+- `node tests/save-load.mjs`: saves seasons mid-week (days 17, 45 and 80) the way the app does, loads them, and plays them to the end.
+- `node tests/ai-validation.mjs`: checks the AI request packet and that AI dialogue is rejected when it claims unknown information, names a twist early, or uses someone not in the scene (uses a mocked Worker; no API key needed).
+
+Nomination motives live in `js/game/motives.js`: each HOH's private reason (personal, strategic, alliance or situational) is chosen from the real game record, and the public speech follows the HOH's style. It can differ from the private reason (pawns are told they are pawns), but it never contradicts it. The feeds' story ledger (`js/social/ledger.js`) keeps the same situation from recurring within a few days.
 
 ## Episodes (BB21 broadcast schedule)
 Episodes follow the real 2019 order: Premiere Part 1 (move-in, Camp Director vote, the four banished),
