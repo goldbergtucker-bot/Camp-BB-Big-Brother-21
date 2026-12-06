@@ -6,13 +6,14 @@ const pic = (s, id) => `<img class="mini" src="${s.cast[id].portrait}" alt="" ti
 
 const FILTERS = {
   all: () => true,
+  updates: x => x.type === 'update',
   game: x => ['strategy', 'hohPitch', 'alliance', 'allianceForm', 'final2', 'campaign', 'gossip', 'leak', 'paranoia', 'speculation', 'voteTalk', 'comeback'].includes(x.type),
   drama: x => x.type === 'conflict' || (['fight', 'confrontation', 'apology', 'reaction'].includes(x.type) && x.drama >= 1.5) || x.drama >= 3,
   emotional: x => ['emotional', 'friendship', 'personal', 'breakdown', 'comfort', 'homesick', 'bonding', 'aftermath'].includes(x.type),
   showmance: x => x.type === 'flirt',
   social: x => ['activity', 'group', 'solo', 'chat', 'cooking', 'workout', 'hangout', 'chores', 'joke', 'hohRoom', 'haveNot', 'celebration'].includes(x.type),
 };
-const FILTER_LABELS = { all: 'Everything', game: 'Game talk', drama: 'Drama', emotional: 'Emotional', showmance: 'Showmance', social: 'Everyday life' };
+const FILTER_LABELS = { all: 'Everything', updates: 'Feed updates only', game: 'Game talk', drama: 'Drama', emotional: 'Emotional', showmance: 'Showmance', social: 'Everyday life' };
 
 export function linesHtml(s, lines) {
   return lines.map(l => l.sp ? `<div class="ln"><b>${nk(s, l.sp)}:</b> ${e(l.t)}</div>` : `<div class="ln act">(${e(l.t)})</div>`).join('');
@@ -38,13 +39,14 @@ export function feedsScreen(app) {
   const list = entries.map(x => {
     const lines = showAi && x.aiLines ? x.aiLines : x.lines;
     const tag = x.drama >= 3 ? '<span class="badge hot">big moment</span>' : '';
-    return `<details class="feed" ${v.expandAll ? 'open' : ''}><summary><span class="ftime">${e(x.time)} BBT</span> ${x.who.slice(0, 5).map(id => pic(s, id)).join('')} <span class="fsum">${e(x.summary)}</span> ${tag}${x.aiLines && showAi ? '<span class="badge">AI</span>' : ''}</summary><div class="dialogue">${linesHtml(s, lines)}${x.aiRejected && !x.aiLines ? `<p class="note">AI rewrite rejected by the validator: ${e(x.aiRejected.join('; '))}</p>` : ''}</div></details>`;
+    const cls = x.type === 'update' ? (x.kind === 'event' ? 'hl-event' : x.kind === 'routine' ? 'hl-routine' : 'hl-game') : 'hl-scene';
+    return `<details class="feed ${cls}" ${v.expandAll ? 'open' : ''}><summary><span class="ftime">${e(x.time)} BBT</span> – <span class="fsum">${e(x.summary)}</span> ${tag}${x.aiLines && showAi ? '<span class="badge">AI</span>' : ''}</summary><div class="fwho">${x.who.slice(0, 6).map(id => pic(s, id)).join('')}${x.where && x.where !== 'house' ? ` <span class="note" style="margin:0">${e(x.where)}</span>` : ''}</div><div class="dialogue">${linesHtml(s, lines)}${x.aiRejected && !x.aiLines ? `<p class="note">AI rewrite rejected by the validator: ${e(x.aiRejected.join('; '))}</p>` : ''}</div></details>`;
   }).join('');
   return `<p class="desc">Chronological highlights from inside the house. Every entry is something that actually happened in the simulation, and each one changed relationships, information or plans. Click an entry for the full conversation.</p>
     <div class="chips">${weekTabs}</div><div class="chips">${dayTabs}</div><div class="chips">${chips}<span class="chip" data-action="expandAll">${v.expandAll ? 'Collapse all' : 'Expand all'}</span></div>
     <p class="cat">${e(feed.label || '')} · Day ${feed.day} · ${entries.length} of ${feed.entries.length} highlights</p>
     ${aiBar}
-    <div class="feedlist">${list || '<p class="note">Nothing in this category today.</p>'}</div>`;
+    <div class="feedlist hl-list">${list || '<p class="note">Nothing in this category today.</p>'}</div>`;
 }
 
 export function episodesScreen(app) {
