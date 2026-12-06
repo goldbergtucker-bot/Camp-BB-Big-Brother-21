@@ -5,6 +5,8 @@ import { clamp } from '../core/util.js';
 import { PROTECT_WEIGHT, getRel } from '../social/relationships.js';
 import { allianceBond } from '../social/alliances.js';
 import { believesTargeted } from '../social/knowledge.js';
+import { bondProtect } from '../social/bonds.js';
+import { conflictWeight } from '../social/conflicts.js';
 
 export const activeIds = (s) => Object.keys(s.hg).filter(id => s.hg[id].status === 'active');
 const P = (s, id) => s.memory[id].params;
@@ -27,7 +29,8 @@ export function protectOf(s, v, t) {
   const bond = allianceBond(s, v, t);
   const affW = r.aff > 55 ? (r.aff - 55) / 120 : 0;
   const debt = (s.memory[v].debts[t] || 0) / 160;
-  return (Math.max(typeW, bond) + affW) * P(s, v).loyalty + debt;
+  // Different kinds of closeness protect differently; a recent betrayal undercuts it.
+  return (Math.max(typeW, bond) + affW) * P(s, v).loyalty + debt + bondProtect(s, v, t) * (0.6 + P(s, v).loyalty * 0.4);
 }
 
 // Higher = v wants t out more.
@@ -48,7 +51,8 @@ export function targetScore(s, rng, v, t, opts = {}) {
     + p.wDanger * Math.max(0, perceivedHostility)
     - protectOf(s, v, t)
     + (1 - r.trust / 100) * 0.15
-    + pitched;
+    + pitched
+    + (s.conflicts ? conflictWeight(s, v, t) : 0);
   if (n <= 7) { // jury threat: likable, social players win juries
     const juryT = (s.cast[t].social.likability + s.cast[t].social.social) / 200;
     score += p.wThreat * juryT * 0.35;
