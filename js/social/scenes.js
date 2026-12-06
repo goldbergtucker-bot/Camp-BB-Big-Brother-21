@@ -15,6 +15,7 @@ import { GAMETALK } from './gametalk.js';
 import { conflictDay, raiseConflict } from './conflicts.js';
 import { bondEvent } from './bonds.js';
 import { diarySession } from '../narrative/diary.js';
+import { tickerDay } from './ticker.js';
 
 const n = (s, id) => s.cast[id].nickname;
 const mutual = (s, a, b) => Math.min(getRel(s, a, b).aff, getRel(s, b, a).aff);
@@ -69,6 +70,7 @@ function context(s, day) {
     day, week: s.weekIndex, hoh: ws.hoh, noms: (ws.nominees || []).slice(), vetoHolder: ws.vetoHolder, plan: ws.plan,
     ceremonyDone: did('vetoCeremony'), nomsDone: did('nominations'), haveNots: ws.haveNots || [],
     todays: s.pages.filter(p => p.day === day && p.week === s.weekIndex),
+    todaysAll: s.pages.filter(p => p.day === day),
     yesterday: s.pages.filter(p => p.day === day - 1),
     active: activeIds(s), people: socialPool(s),
   };
@@ -717,7 +719,7 @@ SCENES.comebackLobby = (s, ctx, rng) => {
 function reactions(s, ctx, rng) {
   const out = [];
   const { L, A } = mk(s, rng, true);
-  for (const pg of ctx.todays) {
+  for (const pg of ctx.todaysAll) {
     const d = pg.data;
     if (pg.type === 'competition' && pg.title === 'HoH Competition') {
       const h = d.result.winner;
@@ -844,6 +846,21 @@ export function simulateDay(s, rng, day) {
     e.hour = rng.float(slot.from, slot.to);
     entries.push(e);
   }
+  // Feed highlights: feed cuts and returns around the day's game events, plus the running game
+  // talk (vote counts, worries, promises, speculation) read off the real game state.
+  const tk = tickerDay(s, rng, ctx);
+  entries.push(...tk.entries);
+  // Nothing on the feeds talks about an event before it has happened.
+  if (tk.eventEnd !== null) {
+    const GAME = new Set(['strategy', 'hohPitch', 'campaign', 'gossip', 'leak', 'paranoia', 'alliance', 'allianceForm', 'final2', 'conflict', 'reaction', 'voteTalk', 'aftermath', 'hohRoom', 'celebration', 'comeback', 'speculation', 'haveNot']);
+    for (const e of entries) if (GAME.has(e.type) && e.hour < tk.eventEnd) e.hour = rng.float(tk.eventEnd + 0.1, 28.4);
+  }
+  // Feeds are down during competitions, ceremonies and the live show: nothing airs in those windows.
+  for (const e of entries) {
+    if (e.type === 'update' && e.kind === 'event') continue;
+    const cut = tk.cuts.find(([a, b]) => e.hour > a && e.hour < b);
+    if (cut) e.hour = rng.chance(0.5) && cut[0] - 10 > 0 && !(tk.eventEnd !== null && cut[0] > tk.eventEnd) && !['strategy', 'hohPitch', 'campaign', 'gossip', 'leak', 'paranoia', 'alliance', 'conflict', 'reaction', 'update'].includes(e.type) ? Math.max(9.6, cut[0] - rng.float(0.1, 1.5)) : cut[1] + rng.float(0.05, 1.5);
+  }
   entries.sort((a, b) => a.hour - b.hour);
   for (const e of entries) { e.time = timeLabel(e.hour); delete e.slot; }
   s.feeds.push({ day, week: s.weekIndex, label: s.weekState?.label, entries });
@@ -853,7 +870,7 @@ export function simulateDay(s, rng, day) {
   for (const e of big) {
     for (const [a, b] of [[e.who[0], e.who[1]], [e.who[1], e.who[0]]]) {
       if (s.diaries.some(d => d.day === day && d.id === a)) continue;
-      const d = diarySession(s, rng, a, 'storyline', { about: b });
+      const d = diarySession(s, rng, a, 'storyline', { about: b, today: e });
       d.day = day; d.week = s.weekIndex; d.about = b;
       if (d.lines.length) s.diaries.push(d);
     }
