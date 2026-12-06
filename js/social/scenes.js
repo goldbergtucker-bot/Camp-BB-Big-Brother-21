@@ -907,6 +907,17 @@ export function simulateDay(s, rng0, day) {
       if (d.lines.length && !validateDiary(s, d).length) s.diaries.push(d);
     }
   }
+  // Everyone visits the Diary Room every day. Those who weren't at the center of a big moment
+  // talk about whoever mattered most to them today (the person they spent the most time with).
+  for (const a of ctx.active) {
+    if (todayCount[a]) continue;
+    const mine = entries.filter(e => (e.who || []).includes(a) && !(e.type === 'update' && e.kind !== 'speculation' && e.kind !== 'votes' && e.kind !== 'plan' && e.kind !== 'worry'));
+    const e = mine.sort((x, y) => y.drama - x.drama)[0];
+    const other = e ? (e.who || []).find(x => x !== a && inHouse(s, x, day)) : null;
+    const d = diarySession(s, rng, a, 'storyline', { about: other || null, today: e || null });
+    d.day = day; d.week = s.weekIndex; d.about = other || null; d.pageIdx = s.pages.length; if (e) d.sceneHour = e.hour;
+    if (d.lines.length && !validateDiary(s, d).length) s.diaries.push(d);
+  }
 }
 
 // Weekly: alliances strengthen or erode with the relationships inside them. Members who have
