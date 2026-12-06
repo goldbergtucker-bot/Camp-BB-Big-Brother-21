@@ -1,15 +1,24 @@
-// AI dialogue layer (optional). The simulation decides everything; the model only rewrites the
-// wording of scenes and Diary Room sessions. Every response is validated against the game state
-// and each speaker's knowledge before it is accepted; anything that fails keeps the original lines.
+// AI dialogue layer (optional). The simulation decides WHAT happens (who is there, what is said,
+// what is learned, what changes); the model writes HOW it sounds. It is given the scene as beats
+// — the events and information the scene must contain — plus each person's voice, their real
+// relationship and what the house has already talked about recently, and it writes new dialogue
+// rather than paraphrasing the simulator's template lines. Every response is validated against
+// the same continuity checks as the simulator's own feeds (presence, twist timing, each speaker's
+// knowledge); anything that fails keeps the simulated lines.
 import { registerOf } from './voice.js';
 import { factText } from '../social/knowledge.js';
+import { validateFeedEntry, knowledgeProblems } from '../game/continuity.js';
+import { classify } from '../social/bonds.js';
+import { STYLE_LABELS, styleOf } from './phrases.js';
+import { getRel } from '../social/relationships.js';
 
 const POWER_WORDS = /\b(nightmare|chaos|panic|prankster|diamond)\b/i;
 const EVENT_WORDS = /\b(evicted|evict(?:ing)? (?:me|you|him|her|them)|nominat(?:ed|ing) (?:me|you|him|her|them)|won (?:hoh|head of household|the veto|veto)|backdoor)\b/i;
 
 function persona(s, id) {
   const h = s.cast[id];
-  return { id, name: h.name, nickname: h.nickname, traits: h.traits, voice: { register: registerOf(h), profanity: h.voice?.profanity ?? 30, humor: h.voice?.humor ?? 40, catchphrases: h.voice?.catchphrases || [] }, description: (h.description || '').slice(0, 200), mood: s.memory[id]?.mood ?? 0 };
+  const p = s.profiles?.[id] || {};
+  return { id, name: h.name, nickname: h.nickname, traits: h.traits, speakingStyle: STYLE_LABELS[styleOf(h)] || styleOf(h), voice: { register: registerOf(h), profanity: h.voice?.profanity ?? 30, humor: h.voice?.humor ?? 40, catchphrases: h.voice?.catchphrases || [] }, background: { hometown: p.hometown, occupation: p.occupation, interests: p.interests }, description: (h.description || '').slice(0, 200), mood: s.memory[id]?.mood ?? 0 };
 }
 
 function outlineText(entry) { return [entry.summary, ...entry.lines.map(l => l.t)].join(' '); }
@@ -32,12 +41,18 @@ export function scenePacket(s, entry) {
   for (const id of entry.who) {
     knows[id] = s.facts.filter(f => !f.retired && f.knownBy[id] && [...mentionable].some(m => f.holder === m || f.target === m)).slice(-6).map(f => (f.truth ? '' : '(they believe) ') + factText(s, f));
   }
+  // How each pair actually relates (fun / trust / strategic / romance / betrayed / rivals).
+  const relationships = [];
+  for (const a of entry.who) for (const b of entry.who) if (a < b) relationships.push({ a: s.cast[a].nickname, b: s.cast[b].nickname, kind: classify(s, a, b).kind, warmth: Math.round(getRel(s, a, b).aff) });
+  // What these people already talked about in the last few days, so the dialogue moves on.
+  const recent = s.feeds.slice(-4).flatMap(f => f.entries.filter(e => e !== entry && e.who?.some(x => entry.who.includes(x))).map(e => `Day ${f.day}: ${e.summary}`)).slice(-8);
   return {
-    kind: 'scene', type: entry.type, where: entry.where, time: entry.time,
+    kind: 'scene', mode: 'write', type: entry.type, where: entry.where, time: entry.time,
     participants: entry.who.map(id => persona(s, id)),
     mentionable: [...mentionable].map(id => s.cast[id].nickname),
-    knows, outcome: entry.summary,
-    outline: entry.lines.map(l => ({ sp: l.sp, t: l.t })),
+    knows, relationships, recentlyDiscussed: recent,
+    beats: entry.summary,
+    referenceOnly: entry.lines.map(l => ({ sp: l.sp, t: l.t })),
   };
 }
 
@@ -53,7 +68,7 @@ export function diaryPacket(s, d) {
 }
 
 // Returns { ok, lines, problems }
-export function validateLines(s, entry, lines, allowedSpeakers) {
+export function validateLines(s, entry, lines, allowedSpeakers, day) {
   const problems = [];
   if (!Array.isArray(lines) || lines.length < 1 || lines.length > 16) return { ok: false, problems: ['wrong number of lines'] };
   const outline = outlineText(entry);
@@ -67,8 +82,11 @@ export function validateLines(s, entry, lines, allowedSpeakers) {
     for (const id of mentionedNames(s, t)) if (!allowedNames.has(id)) problems.push(`mentions ${s.cast[id].nickname}, who is not part of this scene's information`);
     if (POWER_WORDS.test(t) && !POWER_WORDS.test(outline)) problems.push('mentions a secret power the scene does not involve');
     if (EVENT_WORDS.test(t) && !EVENT_WORDS.test(outline) && !/nominat|evict|veto|hoh|head of household/i.test(outline)) problems.push('invents a game event');
+    if (sp) problems.push(...knowledgeProblems(s, sp, t));
     clean.push({ sp, t });
   }
+  // The same continuity gate the simulator's own feeds pass: presence, twist timing, secrets.
+  if (day !== undefined) problems.push(...validateFeedEntry(s, { ...entry, lines: clean }, day));
   return { ok: problems.length === 0 && clean.length >= 1, lines: clean, problems };
 }
 
@@ -86,7 +104,7 @@ export async function enhanceFeedDay(s, feed, endpoint, onProgress = () => {}) {
     if (e.aiLines) { ok++; continue; }
     try {
       const r = await post(endpoint, scenePacket(s, e));
-      const v = validateLines(s, e, r.lines, e.who);
+      const v = validateLines(s, e, r.lines, e.who, feed.day);
       if (v.ok) { e.aiLines = v.lines; ok++; }
       else { e.aiRejected = v.problems.slice(0, 3); rejected++; }
     } catch (err) { failed++; e.aiError = String(err.message || err); }
