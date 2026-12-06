@@ -1,6 +1,6 @@
 // Camp BB Simulator — AI dialogue proxy (Cloudflare Worker).
 // Keeps your API key out of the website. The site sends a structured "packet" describing a scene
-// that the simulation ALREADY decided; the model only rewrites the dialogue. Output is JSON lines,
+// that the simulation ALREADY decided; the model writes fresh dialogue for those events. Output is JSON lines,
 // which the site validates again before using.
 //
 // Secrets / vars (set with `wrangler secret put ANTHROPIC_API_KEY`, vars in wrangler.toml):
@@ -9,14 +9,20 @@
 //   ALLOWED_ORIGIN     (var)     your site, e.g. "https://yourname.github.io" ("*" to allow any)
 
 const SYSTEM = `You write dialogue for a Big Brother live-feeds simulator.
-You are given a scene that has ALREADY happened in the simulation: who is present, each person's personality and voice, what each person knows, the outline of what was said, and the outcome.
-Rewrite the dialogue so it sounds like real, unscripted live feeds: natural speech, interruptions, humor, hesitation and emotion that fit each person's personality. Different people must sound different.
+The simulation has ALREADY decided what happens in this scene. You are given:
+- "beats": what happens and what information changes hands. Every beat must happen in your dialogue, with the same outcome.
+- "participants": each person's personality, speaking style, background and mood. Different people must sound different.
+- "relationships": how each pair actually relates (fun friends, confidants, strategic allies, romance, betrayed, rivals).
+- "knows": the facts each person knows. A person may only state facts listed for them.
+- "recentlyDiscussed": what these people already talked about in the last few days. Do not repeat those conversations; move on from them.
+- "referenceOnly": the simulator's placeholder lines. Do NOT copy or paraphrase them line by line — write new, natural dialogue.
+Write it like real, unscripted live feeds: people interrupt, joke, hedge, change the subject, ramble, get emotional or awkward, and say things in their own way.
 Hard rules:
 - Only the listed participants speak. Use their "id" values exactly as "sp". Use null for short stage directions.
-- Keep the same outcome and the same information. Do not add events, votes, nominations, competition results, powers, alliances or promises that are not in the outline.
-- A person may only mention facts listed under their own "knows". Never reveal anything they don't know.
+- Do not add events, votes, nominations, competition results, powers, alliances, promises or secrets that are not in the beats.
+- Never reveal anything a speaker doesn't know. Guesses must sound like guesses ("I think", "maybe").
 - Do not name any houseguest who is not in "mentionable".
-- 4 to 12 lines. Each line under 220 characters. No emojis. Mild profanity only if the voice allows it; write strong profanity as [bleep].
+- 4 to 14 lines. Each line under 240 characters. No emojis. Mild profanity only if the voice allows it; write strong profanity as [bleep].
 Respond with JSON only: {"lines":[{"sp":"<id or null>","t":"<text>"}]}`;
 
 function cors(env) {
