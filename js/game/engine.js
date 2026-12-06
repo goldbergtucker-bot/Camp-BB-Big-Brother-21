@@ -4,6 +4,7 @@ import { makeRng } from '../core/rng.js';
 import { listNames, clamp } from '../core/util.js';
 import { addPage, fact, houseSnapshot, weekCfg } from './state.js';
 import * as M from './minds.js';
+import { planCeremony, chooseMotive, ceremonyStyle, publicReason } from './motives.js';
 import { runCompetition } from '../comps/engine.js';
 import { seasonQuestions, memoryQuestions, juryQuestions } from './questions.js';
 import { adjust, addGrudge, addDebt, getRel } from '../social/relationships.js';
@@ -58,6 +59,23 @@ export function proceed(s, input) {
 
 // After a big moment, the rest of the house records Diary Rooms about the person at its center —
 // each from their own relationship with that person and their own knowledge, recorded right then.
+// An HOH who promised someone safety and nominates them anyway has broken that promise — and the
+// nominee knows it the moment their key isn't in the box.
+function breakSafetyPromises(s, hoh, noms) {
+  for (const f of s.facts) if (!f.retired && f.kind === 'promise' && f.holder === hoh && noms.includes(f.target) && f.what === 'safety' && !f.broken) {
+    f.broken = { day: s.weekState?.day, how: 'nominated them' };
+    addGrudge(s, f.target, hoh, 25, 'broke a promise of safety', s.weekState?.day);
+  }
+}
+
+// Every player records a Diary Room right after a competition: how they did, what went wrong,
+// and what the winner's victory means for them.
+function compDiaries(s, rng, res, title) {
+  if (s.fast || !res?.ranking) return;
+  const idx = s.pages.length - 1;
+  res.ranking.forEach((id, i) => { if (s.hg[id]?.status === 'active') recordDiary(s, rng, id, 'comp', { rank: i + 1, total: res.ranking.length, winner: res.winner, title, compPage: idx }); });
+}
+
 function houseReacts(s, rng, subject, skip = []) {
   if (s.fast || !subject) return;
   for (const id of active(s)) if (!skip.includes(id) && id !== subject) recordDiary(s, rng, id, 'storyline', { about: subject });
@@ -163,6 +181,7 @@ const HANDLERS = {
     recordDiary(s, rng, res.winner, 'hoh');
     houseReacts(s, rng, res.winner, [res.winner]);
     addPage(s, 'competition', 'HoH Competition', { comp: compId, result: res, ineligible: [...ineligible], heading: 'Head of Household' });
+    compDiaries(s, rng, res, 'HoH Competition');
   },
 
   nominations(s, rng) {
@@ -170,6 +189,7 @@ const HANDLERS = {
     const prank = cfg.prankWeek;
     const count = prank ? 1 : 2;
     const eligible = () => active(s).filter(id => id !== ws.hoh && !ws.immune.includes(id) && !ws.nominees.includes(id) && !(prank && id === ws.pranksterNom));
+    const considered = s.fast ? [] : M.rankTargets(s, rng, ws.hoh, eligible()).slice(0, 5);
     const { noms, plan } = M.chooseNominees(s, rng, ws.hoh, eligible(), count);
     ws.plan = plan;
     for (const n of noms) { ws.nominees.push(n); ws.nominatedBy[n] = 'hoh'; }
@@ -180,10 +200,14 @@ const HANDLERS = {
     }
     s.nomCeremonies++;
     const ceremony = s.nomCeremonies;
+    // Why each nominee is up there (grounded in the game state), and what the HOH says out loud.
+    const roles = Object.fromEntries(noms.map(x => [x, plan.backdoor ? 'backdoorPawn' : x === plan.target ? 'target' : x === plan.pawn ? 'pawn' : 'second']));
+    const cer = planCeremony(s, rng, ws.hoh, noms, plan, roles, { considered });
     planFact(s, ws.hoh, plan);
+    breakSafetyPromises(s, ws.hoh, noms);
     const page = addPage(s, 'nominations', 'Nomination Ceremony', {
       hoh: ws.hoh, nominees: ws.nominees.slice(), nominatedBy: { ...ws.nominatedBy }, plan: { ...plan }, ceremony,
-      third: ws.thirdNominee, prankster: ws.pranksterId || null,
+      third: ws.thirdNominee, prankster: ws.pranksterId || null, ceremonyStyle: cer.style, opening: cer.opening, motives: cer.motives, speeches: cer.speeches, considered: cer.considered,
     });
     applyNominationConsequences(s, rng, ws.nominees.filter(n => ws.nominatedBy[n] === 'hoh'), ws.hoh, 'nominated them');
     for (const n of ws.nominees) fact(s, 'nominated', n);
@@ -195,15 +219,18 @@ const HANDLERS = {
       for (const v of voided) delete ws.nominatedBy[v];
       const el = active(s).filter(id => id !== ws.hoh && !ws.immune.includes(id) && !ws.nominees.includes(id) && !voided.includes(id));
       const second = M.chooseNominees(s, rng, ws.hoh, el, voided.length);
+      const roles2 = Object.fromEntries(second.noms.map(x => [x, second.plan.backdoor ? 'backdoorPawn' : x === second.plan.target ? 'target' : x === second.plan.pawn ? 'pawn' : 'second']));
+      const cer2 = planCeremony(s, rng, ws.hoh, second.noms, second.plan, roles2);
+      breakSafetyPromises(s, ws.hoh, second.noms);
       ws.plan = second.plan;
       planFact(s, ws.hoh, second.plan);
       for (const n of second.noms) { ws.nominees.push(n); ws.nominatedBy[n] = 'hoh'; }
       applyNominationConsequences(s, rng, second.noms, ws.hoh, 'nominated them');
       for (const n of second.noms) fact(s, 'nominated', n);
-      addPage(s, 'nightmare', 'Nightmare Power', { holder: nm.holder, reason: nm.reason, voided, hoh: ws.hoh, newNominees: second.noms.slice(), plan: { ...second.plan } });
+      addPage(s, 'nightmare', 'Nightmare Power', { holder: nm.holder, reason: nm.reason, voided, hoh: ws.hoh, newNominees: second.noms.slice(), plan: { ...second.plan }, motives: cer2.motives, speeches: cer2.speeches, ceremonyStyle: cer2.style });
     }
     page.data.finalNominees = ws.nominees.slice();
-    recordDiary(s, rng, ws.hoh, 'nominator', { plan: ws.plan, nominees: ws.nominees });
+    recordDiary(s, rng, ws.hoh, 'nominator', { plan: ws.plan, nominees: ws.nominees, motives: (s.pages[s.pages.length - 1].type === 'nightmare' ? s.pages[s.pages.length - 1] : page).data.motives });
     houseReacts(s, rng, ws.hoh, [ws.hoh, ...ws.nominees]);
     for (const nm of ws.nominees) recordDiary(s, rng, nm, 'nominated', { hoh: ws.hoh, nominees: ws.nominees });
     if (ws.plan?.backdoor && s.hg[ws.plan.target]?.status === 'active') {
@@ -243,6 +270,7 @@ const HANDLERS = {
     recordDiary(s, rng, res.winner, 'vetoWin', { onBlock: ws.nominees.includes(res.winner) });
     houseReacts(s, rng, res.winner, [res.winner]);
     addPage(s, 'competition', 'PoV Competition', { comp: cfg.comps.pov, result: res, heading: 'Power of Veto' });
+    compDiaries(s, rng, res, 'PoV Competition');
   },
 
   vetoCeremony(s, rng) {
@@ -280,6 +308,17 @@ const HANDLERS = {
         else if (savedBy === 'prankster' && ws.pranksterId && s.hg[ws.pranksterId].status === 'active') { chooser = ws.pranksterId; chooserRole = 'prankster'; }
         const el = M.replacementEligible(s, ws, saved);
         const repl = M.chooseReplacement(s, rng, chooser, el, chooserRole === 'hoh' ? ws.plan : null);
+        // Why this replacement — decided before anything about the naming itself changes feelings.
+        if (chooserRole !== 'prankster') {
+          const bd = !!(ws.plan?.backdoor && ws.plan.target === repl);
+          const m = chooseMotive(s, chooser, repl, bd ? 'backdoorTarget' : 'target');
+          const style = ceremonyStyle(s, chooser);
+          data.replacementMotive = { kind: m.kind, cat: m.cat, priv: m.priv, evidence: m.evidence || [] };
+          data.replacementSpeech = bd && style !== 'blunt' && style !== 'confrontational'
+            ? rng.pick([`${nick(s, repl)}, I'm naming you as the replacement nominee. This was always the plan, and I'm sorry you had to find out like this.`, `${nick(s, repl)}, you're the replacement nominee. ${publicReason(s, rng, chooser, repl, m, style).replace(new RegExp('^' + nick(s, repl) + ',\\s*'), '')}`])
+            : `${nick(s, repl)}, I'm naming you as the replacement nominee. ${publicReason(s, rng, chooser, repl, m, style).replace(new RegExp('^' + nick(s, repl) + ',\\s*'), '').replace(/^./, c => c.toUpperCase())}`;
+          data.replacementHidden = !!publicReason.lastHidden;
+        }
         ws.replacement = repl;
         ws.nominees.push(repl);
         ws.nominatedBy[repl] = chooserRole === 'prankster' ? 'prankster' : chooserRole === 'diamond' ? 'diamond' : 'hoh';
@@ -342,6 +381,7 @@ const HANDLERS = {
     const res = runComp(s, rng, cfg.comps.luxury, active(s));
     record(s, res.winner, 'other', { week: s.weekIndex, what: 'Luxury competition ($10,000)' });
     addPage(s, 'competition', 'Luxury Competition', { comp: cfg.comps.luxury, result: res, heading: 'Luxury Competition', prize: '$10,000' });
+    compDiaries(s, rng, res, 'Luxury Competition');
   },
 
   // --- Final HOH & finale -------------------------------------------------
@@ -350,12 +390,14 @@ const HANDLERS = {
     const res = runComp(s, rng, cfg.comps.part1, active(s));
     ws.fh = { p1: res.winner, losers: res.ranking.slice(1) };
     addPage(s, 'competition', 'Final HoH Part 1', { comp: cfg.comps.part1, result: res, heading: 'Final Head of Household — Part 1', advance: `${nick(s, res.winner)} advances directly to Part 3.` });
+    compDiaries(s, rng, res, 'Final HoH Part 1');
   },
   finalHoh2(s, rng) {
     const cfg = weekCfg(s), ws = s.weekState;
     const res = runComp(s, rng, cfg.comps.part2, ws.fh.losers);
     ws.fh.p2 = res.winner;
     addPage(s, 'competition', 'Final HoH Part 2', { comp: cfg.comps.part2, result: res, heading: 'Final Head of Household — Part 2', advance: `${nick(s, res.winner)} advances to Part 3.` });
+    compDiaries(s, rng, res, 'Final HoH Part 2');
   },
   finalHoh3(s, rng) {
     const cfg = weekCfg(s), ws = s.weekState;
@@ -365,6 +407,7 @@ const HANDLERS = {
     fact(s, 'hoh', res.winner);
     bump(s, res.winner, 2, 'Won the Final Head of Household');
     addPage(s, 'competition', 'Final HoH Part 3', { comp: cfg.comps.part3, result: res, heading: 'Final Head of Household — Part 3', advance: `${nick(s, res.winner)} is the Final Head of Household!` });
+    compDiaries(s, rng, res, 'Final HoH Part 3');
   },
   finalEviction(s, rng) {
     const ws = s.weekState;
@@ -495,6 +538,7 @@ export function evict(s, rng, id, mode) {
     for (const [v, target] of Object.entries(ws.votes || {})) {
       if (target === n && rng.chance(0.35 + s.cast[n].social.strategic / 250)) {
         addGrudge(s, n, v, 18, 'voted to evict them', ws.day); adjust(s, n, v, -8, -10);
+        for (const f of s.facts) if (!f.retired && f.kind === 'promise' && f.holder === v && f.target === n && f.what === 'their vote' && !f.broken) f.broken = { day: ws.day, how: 'voted to evict them' };
         if (!s.fast && (getRel(s, n, v).aff > 20 || bond(s, n, v).strategic > 25)) raiseConflict(s, n, v, 'vote', ws.day, { severity: 28 });
       }
     }
