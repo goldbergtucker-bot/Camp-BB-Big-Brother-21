@@ -271,7 +271,7 @@ export function personalTalk(s, rng, ctx, opts = {}) {
   record(s, teller, st, listeners, ctx.day);
   for (const l of listeners) bondEvent(s, teller, l, { intimacy: 3 + st.depth * 4, fun: st.depth === 1 ? 2 : 0 }, ctx.day, `${n(s, teller)} told ${n(s, l)} about ${st.topic === 'hardship' || st.topic === 'insecurity' ? 'something personal' : 'their ' + st.topic}`, true, st.depth >= 3 ? 0.8 : 0.6);
   if (st.depth >= 3) bump(s, teller, 0.6, 'Opened up about something personal');
-  return { type: 'personal', who: [teller, ...listeners], where: ctx.lateNight ? 'late night' : 'house', summary: `${n(s, teller)} ${st.depth >= 3 ? 'opens up to' : 'tells'} ${listeners.map(l => n(s, l)).join(', ')} ${st.depth >= 3 ? 'about something personal' : `a story about ${st.topic === 'embarrassing' ? 'an embarrassing moment' : `${pr(s, teller, 1)} ${st.topic}`}`}: "${st.text.slice(0, 140)}${st.text.length > 140 ? '…' : ''}"`, lines, drama: st.depth >= 3 ? 1.9 : 0.8, tags: st.depth >= 3 ? ['emotional', 'personal'] : ['personal'] };
+  return { type: 'personal', topic: st.topic, who: [teller, ...listeners], where: ctx.lateNight ? 'late night' : 'house', summary: `${n(s, teller)} ${st.depth >= 3 ? 'opens up to' : 'tells'} ${listeners.map(l => n(s, l)).join(', ')} ${st.depth >= 3 ? 'about something personal' : `a story about ${st.topic === 'embarrassing' ? 'an embarrassing moment' : `${pr(s, teller, 1)} ${st.topic}`}`}: "${st.text.slice(0, 140)}${st.text.length > 140 ? '…' : ''}"`, lines, drama: st.depth >= 3 ? 1.9 : 0.8, tags: st.depth >= 3 ? ['emotional', 'personal'] : ['personal'] };
 }
 function record(s, id, st, to, day) {
   const list = ((s.disclosures ||= {})[id] ||= []);
@@ -514,7 +514,7 @@ export function lifeScene(s, rng, ctx, slot) {
   }
   if (kind === 'group') {
     const gu = (ctx.groupUsed ||= {});
-    const opts = [['banter', groupBanter, 2], ['hang', backyardHang, 1], ['behind', behindBack, 1], ['chores', choresFight, 1]].filter(([k, , c]) => (gu[k] || 0) < c);
+    const opts = [['banter', groupBanter, 2], ['hang', backyardHang, 1], ['behind', behindBack, 1], ['chores', choresFight, rng.chance(0.2) ? 1 : 0]].filter(([k, , c]) => (gu[k] || 0) < c);
     if (!opts.length) return null;
     const [k, fn] = rng.pick(opts); gu[k] = (gu[k] || 0) + 1;
     return fn(s, rng, ctx);
@@ -540,6 +540,10 @@ function activityScene(s, rng, ctx, slot) {
   const key = rng.weighted(keys, k => novelty(s, k, [host], ctx.day) * (ints.includes(k) ? 2 : 1));
   const act = ACT[key];
   if (!act) return null;
+  // The same game doesn't get played over and over in one day.
+  ctx.actCount ||= {};
+  if ((ctx.actCount[key] || 0) >= 1) return null;
+  ctx.actCount[key] = (ctx.actCount[key] || 0) + 1;
   const size = rng.int(act.size[0], Math.min(act.size[1], pool.length));
   const g = [host, ...companions(s, rng, host, pool, size - 1, key)];
   if (g.length < act.size[0]) return null;
@@ -551,5 +555,5 @@ function activityScene(s, rng, ctx, slot) {
   if (out.intimacyTo) for (const b of g) if (b !== out.intimacyTo) bondEvent(s, b, out.intimacyTo, { intimacy: 2 }, ctx.day, null, false);
   // Repeated fun together becomes a named friendship history entry occasionally.
   if (g.length === 2 && bond(s, g[0], g[1]).fun > 40 && rng.chance(0.25)) bondEvent(s, g[0], g[1], { fun: 2 }, ctx.day, `${key} is becoming their thing`);
-  return { type: 'activity', activity: key, who: g, where: rng.pick(act.where), summary: out.summary, lines: out.lines, drama: 0.5, tags: ['everyday'] };
+  return { type: 'activity', activity: key, who: g, where: rng.pick(act.where), summary: out.summary, lines: out.lines, drama: 0.5, winner: out.winner, fun: out.fun, tags: ['everyday'] };
 }
