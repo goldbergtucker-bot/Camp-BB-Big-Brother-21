@@ -1,6 +1,8 @@
 // Pre-season editors: cast, stats, personalities, relationships, alliances, season options.
 import { escapeHtml as e } from '../core/util.js';
 import { TRAITS, suggestTraits } from '../cast/traits.js';
+import { editableProfile, INTERESTS } from '../social/profile.js';
+import { STYLES, STYLE_LABELS } from '../narrative/phrases.js';
 import { REL_TYPES } from '../social/relationships.js';
 import { placeholderPortrait, makeHouseguest } from '../cast/defaults.js';
 
@@ -64,7 +66,19 @@ function hgForm(h) {
       <div style="flex:1;min-width:280px"><h3>Competition stats</h3>${COMP.map(([k, l]) => statRow(h, 'comp', k, l)).join('')}</div>
       <div style="flex:1;min-width:280px"><h3>Social &amp; strategic stats</h3>${SOCIAL.map(([k, l]) => statRow(h, 'social', k, l)).join('')}</div>
     </div>
+    <h3>Background &amp; personal life</h3>
+    <p class="note" style="margin:0 0 6px">Used for the premiere introductions, personal conversations on the Live Feeds, homesick moments and the Diary Room. Leave a field blank to use the suggestion shown in grey.</p>
+    ${(() => { const pr = editableProfile({ ...h, profile: {} }), u = h.profile || {}; return `
+    <div class="row"><label>Hometown</label><input type="text" data-field="profile.hometown" value="${e(u.hometown || '')}" placeholder="${e(pr.hometown)}" style="flex:1">
+      <label>Occupation</label><input type="text" data-field="profile.occupation" value="${e(u.occupation || '')}" placeholder="${e(pr.occupation)}" style="flex:1"></div>
+    <div class="row"><label>Family</label><input type="text" data-field="profile.family" value="${e(u.family || '')}" placeholder="${e(pr.family)}" style="flex:1"></div>
+    <div class="row"><label>Why they want to win</label><input type="text" data-field="profile.whyWin" value="${e(u.whyWin || '')}" placeholder="${e(pr.whyWin)}" style="flex:1"></div>
+    <label>Interests (what they do with their days)</label>
+    <div class="traits">${Object.keys(INTERESTS).map(k => `<label><input type="checkbox" data-interest="${k}" ${(u.interests?.length ? u.interests : pr.interests).includes(k) ? 'checked' : ''}> ${e(INTERESTS[k])}</label>`).join('')}</div>
+    <label>Personal stories (one per line: topic|story in first person|depth 1–3)</label>
+    <textarea data-field="profile.stories" placeholder="${e(pr.stories.join('\n'))}">${e((u.stories || []).join('\n'))}</textarea>`; })()}
     <h3>Voice (used by Live Feeds and Diary Room)</h3>
+    <div class="row"><label>Speaking style</label><select data-field="voice.style"><option value="">Automatic (from traits)</option>${STYLES.map(st => `<option value="${st}" ${h.voice?.style === st ? 'selected' : ''}>${e(STYLE_LABELS[st])}</option>`).join('')}</select></div>
     <div class="row"><label>Catchphrases</label><input type="text" data-field="voice.catchphrases" value="${e((h.voice?.catchphrases || []).join('; '))}" style="flex:1" placeholder="separate with semicolons"></div>
     <div class="row"><label>Profanity</label><input type="number" min="0" max="100" data-field="voice.profanity" value="${h.voice?.profanity ?? 30}">
       <label>Humor</label><input type="number" min="0" max="100" data-field="voice.humor" value="${h.voice?.humor ?? 40}">
