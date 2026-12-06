@@ -56,6 +56,13 @@ export function proceed(s, input) {
   }
 }
 
+// After a big moment, the rest of the house records Diary Rooms about the person at its center —
+// each from their own relationship with that person and their own knowledge, recorded right then.
+function houseReacts(s, rng, subject, skip = []) {
+  if (s.fast || !subject) return;
+  for (const id of active(s)) if (!skip.includes(id) && id !== subject) recordDiary(s, rng, id, 'storyline', { about: subject });
+}
+
 function startWeek(s, rng) {
   const prev = s.weekState;
   s.weekIndex++;
@@ -154,6 +161,7 @@ const HANDLERS = {
     bump(s, res.winner, 1.5, 'Won Head of Household');
     moodHit(s, res.winner, 25);
     recordDiary(s, rng, res.winner, 'hoh');
+    houseReacts(s, rng, res.winner, [res.winner]);
     addPage(s, 'competition', 'HoH Competition', { comp: compId, result: res, ineligible: [...ineligible], heading: 'Head of Household' });
   },
 
@@ -196,6 +204,7 @@ const HANDLERS = {
     }
     page.data.finalNominees = ws.nominees.slice();
     recordDiary(s, rng, ws.hoh, 'nominator', { plan: ws.plan, nominees: ws.nominees });
+    houseReacts(s, rng, ws.hoh, [ws.hoh, ...ws.nominees]);
     for (const nm of ws.nominees) recordDiary(s, rng, nm, 'nominated', { hoh: ws.hoh, nominees: ws.nominees });
     if (ws.plan?.backdoor && s.hg[ws.plan.target]?.status === 'active') {
       const t = ws.plan.target;
@@ -232,6 +241,7 @@ const HANDLERS = {
     bump(s, res.winner, ws.nominees.includes(res.winner) ? 2.5 : 1.5, 'Won the Power of Veto');
     moodHit(s, res.winner, 20);
     recordDiary(s, rng, res.winner, 'vetoWin', { onBlock: ws.nominees.includes(res.winner) });
+    houseReacts(s, rng, res.winner, [res.winner]);
     addPage(s, 'competition', 'PoV Competition', { comp: cfg.comps.pov, result: res, heading: 'Power of Veto' });
   },
 
@@ -293,12 +303,15 @@ const HANDLERS = {
     }
     data.finalNominees = ws.nominees.slice();
     addPage(s, 'vetoCeremony', 'Veto Ceremony', data);
+    houseReacts(s, rng, data.replacement || data.holder, [data.replacement, data.holder].filter(Boolean));
   },
 
   evictionVoting(s, rng) {
     const ws = s.weekState;
     const noms = ws.nominees.slice();
     const voters = active(s).filter(id => id !== ws.hoh && !noms.includes(id));
+    // The nominees' last Diary Room sessions, recorded before the vote.
+    for (const nm of noms) recordDiary(s, rng, nm, 'campaign');
     // First pass: private leanings. Second pass: house-consensus pressure.
     const lean = {};
     for (const v of voters) { const c = M.chooseEvictionVote(s, rng, v, noms, ws, null); lean[c] = (lean[c] || 0) + 1; }
@@ -315,6 +328,8 @@ const HANDLERS = {
     ws.votes = votes; ws.tally = tally; ws.evicted = evicted; ws.tie = tie; ws.tieVote = tieVote;
     for (const v of voters) s.hg[v].record.votes.push({ week: s.weekIndex, label: ws.label, votedFor: votes[v], evicted });
     for (const n of noms) s.hg[n].record.votesReceived += tally[n];
+    // Each voter's Diary Room on vote day, about the nominee they've decided to evict.
+    if (!s.fast) for (const v of voters) recordDiary(s, rng, v, 'storyline', { about: votes[v], voteDay: true });
     addPage(s, 'evictionVoting', 'Eviction Voting', { hoh: ws.hoh, nominees: noms, votes, voterOrder: rng.shuffle(voters), tally, tie, tieVote });
   },
 
@@ -487,6 +502,7 @@ export function evict(s, rng, id, mode) {
   }
   const mourner = act.filter(x => x !== id && getRel(s, x, id).aff > 45).sort((a, b) => getRel(s, b, id).aff - getRel(s, a, id).aff)[0];
   if (mourner && s.hg[mourner].status === 'active') recordDiary(s, rng, mourner, 'evictedAlly', { evicted: id });
+  houseReacts(s, rng, id, [mourner]);
   for (const al of alliancesOf(s, id)) removeMember(s, al, id, ws.day, 'Evicted');
   expirePowersFor(s, id);
   fact(s, 'evicted', id, { label: `${nick(s, id)}'s eviction`, day: ws.day });
