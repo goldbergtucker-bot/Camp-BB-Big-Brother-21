@@ -210,7 +210,7 @@ export const BB21 = {
   comeback: { size: 4, comp: 'path_to_redemption' },
   haveNots: { weeks: [4, 5], min: 3, max: 4 },
   weeks: [
-    W(1, 'Week 1', 1, 15, ['houseStatus', 'campDirectorVote', 'banishment', 'hoh', 'whacktivitySignup', 'nominations', 'whacktivity:nightmare', 'vetoSelections', 'pov', 'vetoCeremony', 'houseStatus', 'evictionVoting', 'eviction'],
+    W(1, 'Week 1', 1, 15, ['houseStatus', 'campDirectorVote', 'banishSelect', 'hitTheRoad', 'hoh', 'whacktivitySignup', 'nominations', 'whacktivity:nightmare', 'vetoSelections', 'pov', 'vetoCeremony', 'houseStatus', 'evictionVoting', 'eviction'],
       { banishment: 'hit_the_road', hoh: 'color_wars', pov: 'food_fight' }),
     W(2, 'Week 2', 15, 23, ['houseStatus', 'hoh', 'nominations', 'whacktivity:chaos', 'vetoSelections', 'pov', 'vetoCeremony', 'houseStatus', 'evictionVoting', 'eviction'],
       { hoh: 'fireworks_quiztacular', pov: 'froggy_style' }),
@@ -230,7 +230,7 @@ export const BB21 = {
     W(11, 'Double Eviction', 79, 79, ['houseStatus', 'hoh', 'nominations', 'vetoSelections', 'pov', 'vetoCeremony', 'evictionVoting', 'eviction'],
       { hoh: 'on_thin_ice', pov: 'what_the_bleep' }, { doubleEviction: true }),
     W(12, 'Week 11', 79, 86, STD, { hoh: 'bbflix_chill', pov: 'bb_comics' }),
-    W(13, 'Week 12', 86, 93, ['houseStatus', 'hoh', 'luxury', 'nominations', 'vetoSelections', 'pov', 'vetoCeremony', 'houseStatus', 'evictionVoting', 'eviction'],
+    W(13, 'Week 12', 86, 93, ['houseStatus', 'hoh', 'nominations', 'luxury', 'vetoSelections', 'pov', 'vetoCeremony', 'houseStatus', 'evictionVoting', 'eviction'],
       { hoh: 'crash_and_turn', luxury: 'change_of_scenery', pov: 'win_and_youre_in' }),
     W(14, 'Final HoH', 93, 99, ['houseStatus', 'finalHoh1', 'finalHoh2', 'finalHoh3', 'finalEviction'],
       { part1: 'raiders_relics', part2: 'foggy_memory', part3: 'jury_is_out' }, { finalHoh: true }),
