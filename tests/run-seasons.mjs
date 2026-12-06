@@ -6,7 +6,8 @@ import { TRAITS } from '../js/cast/traits.js';
 import { newSeasonState } from '../js/game/state.js';
 import { proceed } from '../js/game/engine.js';
 import { makeRng } from '../js/core/rng.js';
-import { allEpisodes } from '../js/narrative/episodes.js';
+import { allEpisodes, sceneLines } from '../js/narrative/episodes.js';
+import { validateFeedEntry, validateDiary, inHouse, leaksTwist, timeline } from '../js/game/continuity.js';
 
 const N = Number(process.argv[2] || 300);
 const FULL = process.argv.includes('--full'); // include Live Feeds, Diary Rooms, episodes and odds (slower)
@@ -132,7 +133,7 @@ for (let i = 0; i < N; i++) {
     if (FULL) {
       check(s.feeds.length >= 90, 'too few feed days ' + s.feeds.length, seed);
       for (const f of s.feeds) {
-        check(f.entries.length >= 10, `day ${f.day} has only ${f.entries.length} feed entries`, seed);
+        { const inH = Object.keys(s.cast).filter(id => inHouse(s, id, f.day)).length; check(f.entries.length >= (inH <= 4 ? 6 : 10), `day ${f.day} has only ${f.entries.length} feed entries (${inH} in the house)`, seed); }
         for (const e of f.entries) {
           check(e.lines?.length > 0 && e.summary, `empty feed entry ${e.type}`, seed);
           for (const l of e.lines) check(!l.sp || s.cast[l.sp], 'unknown speaker', seed);
@@ -153,7 +154,7 @@ for (let i = 0; i < N; i++) {
       check(de && de.segments.some(g => g.k === 'act' && g.title === 'Double Eviction'), 'double eviction episode', seed);
       const seen = new Set();
       for (const e of eps) {
-        check(e.words >= 700, `episode ${e.number} too short (${e.words} words)`, seed);
+        check(e.words >= 1500, `episode ${e.number} too short (${e.words} words)`, seed);
         for (const g of e.segments) {
           const txt = [g.text, g.title, g.summary, ...(g.paras || []), ...(g.lines || []).map(l => typeof l === 'string' ? l : l.t)].filter(Boolean).join(' ');
           check(!/undefined|NaN|\[object/.test(txt), `broken episode text in ${e.number}: ${txt.slice(0, 120)}`, seed);
@@ -165,6 +166,39 @@ for (let i = 0; i < N; i++) {
           }
         }
       }
+      // Test A/D: every feed entry and Diary Room passes the continuity record (presence + twist reveals).
+      for (const f of s.feeds) for (const e of f.entries) for (const p of validateFeedEntry(s, e, f.day)) check(false, `feed day ${f.day}: ${p}`, seed);
+      for (const d of s.diaries) for (const p of validateDiary(s, d)) check(false, `diary day ${d.day}: ${p}`, seed);
+      const tl = timeline(s);
+      for (const ep of eps) for (const g of ep.segments) {
+        if (g.k === 'scene' && g.ref) { const f = s.feeds.find(x => x.day === g.ref.day); const e = f?.entries[g.ref.i]; check(!!e, 'episode scene missing from feeds', seed); if (e) for (const p of validateFeedEntry(s, e, f.day)) check(false, `episode ${ep.number} scene: ${p}`, seed); }
+        if (g.k === 'dr' && !g.intro) { const d = typeof g.ref === 'number' ? s.diaries[g.ref] : null; if (d) for (const p of validateDiary(s, d)) check(false, `episode ${ep.number} DR: ${p}`, seed); else if (g.day !== undefined) check(inHouse(s, g.id, g.day, g.pageIdx), `episode ${ep.number} DR from someone not in the house`, seed); }
+      }
+      // Camp Comeback losers never appear after the comeback competition.
+      for (const [id, until] of Object.entries(tl.comebackUntil)) if (tl.returned[id] === undefined) for (const f of s.feeds) if (f.day >= until) for (const e of f.entries) check(!(e.who || []).includes(id) && !e.lines.some(l => l.sp === id), `Camp Comeback loser ${id} appears on day ${f.day}`, seed);
+      // Test E: goodbye messages only from Week 4 on, only from houseguests in the game at the vote.
+      for (const ep of eps) {
+        const gb = ep.segments.filter(g => g.k === 'event' && g.title === 'Goodbye Messages');
+        const evS = ep.segments.find(g => g.k === 'host' && /you have been evicted/.test(g.text || ''));
+        if (ep.kind === 'live' && ep.week < 4) check(!gb.length, `goodbye messages before Week 4 (episode ${ep.number})`, seed);
+        if (ep.kind === 'live' && ep.week >= 4 && evS) check(gb.length >= 1, `no goodbye messages in episode ${ep.number}`, seed);
+        for (const g of gb) {
+          const evicted = s.pages.find(p => p.type === 'eviction' && p.week === ep.week)?.data.evicted;
+          const evPage = s.pages.find(p => p.type === 'eviction' && p.week === ep.week);
+          for (const l of g.lines) { check(l.sp !== evicted, 'goodbye message from the evictee', seed); check(inHouse(s, l.sp, evPage.day, evPage.idx - 1), `goodbye message from ${l.sp}, who was not in the game`, seed); }
+          check(new Set(g.lines.map(l => l.t)).size === g.lines.length, 'identical goodbye messages', seed);
+        }
+      }
+      // Test F: the feed's "feeds return" updates agree with the game's results.
+      for (const f of s.feeds) for (const e of f.entries) {
+        if (e.type !== 'update' || e.kind !== 'event') continue;
+        const m = e.summary.match(/^Feeds return from the (HOH|Veto) competition[^.]*\. (\w+) has won/);
+        if (m) { const pg = s.pages.find(p => p.day === f.day && p.type === 'competition' && p.title === (m[1] === 'HOH' ? 'HoH Competition' : 'PoV Competition')); check(pg && s.cast[pg.data.result.winner].nickname === m[2], `feed says ${m[2]} won the ${m[1]} on day ${f.day}, game disagrees`, seed); }
+        const nm = e.summary.match(/^Feeds return\. HOH (\w+) has nominated ([^.]+)\./);
+        if (nm) { const pg = s.pages.find(p => p.day === f.day && p.type === 'nominations'); const want = (pg?.data.finalNominees || pg?.data.nominees || []).map(x => s.cast[x].nickname); check(pg && s.cast[pg.data.hoh].nickname === nm[1] && want.every(w => nm[2].includes(w)), `feed nominations on day ${f.day} disagree with the game`, seed); }
+      }
+      // Episode length, reported (the run prints the distribution).
+      globalThis.__epWords = (globalThis.__epWords || []).concat(eps.map(e => e.words));
       // Consistency: every eviction and competition winner on TV matches the game.
       for (const pg of s.pages) {
         if (pg.type === 'eviction') check(eps.some(e => e.segments.some(g => g.k === 'host' && g.text?.includes(`${s.cast[pg.data.evicted].name}, you have been evicted`))), `eviction of ${pg.data.evicted} never aired`, seed);
@@ -187,6 +221,7 @@ console.log(`Seasons: ${N}`);
 console.log('Aggregate:', agg);
 console.log('HOH+POV wins by top-5 comp stats vs bottom-5:', winsByStat);
 const uniq = [...new Set(errors)];
+if (globalThis.__epWords) { const w = globalThis.__epWords.slice().sort((a, b) => a - b); console.log(`Episode words: min ${w[0]}, median ${w[Math.floor(w.length / 2)]}, mean ${Math.round(w.reduce((a, b) => a + b, 0) / w.length)}, max ${w[w.length - 1]}, >=10k: ${w.filter(x => x >= 10000).length}/${w.length}`); }
 console.log(`Errors: ${errors.length} (${uniq.length} unique)`);
 for (const e of uniq.slice(0, 30)) console.log('  ' + e);
 process.exit(errors.length ? 1 : 0);
