@@ -32,7 +32,8 @@ function fresh(s, rng, id, arr) {
   return pick;
 }
 const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
-const firstPerson = (r) => r.replace(/^sees /, 'I see ').replace(/^holds /, 'I hold ').replace(/^can't /, "I can't ").replace(/^doesn't /, "I don't ").replace(/^has /, 'I have ');
+const IRREG = { has: 'have', is: 'am', does: 'do', "doesn't": "don't", "isn't": "am not", "hasn't": "haven't", "can't": "can't", worries: 'worry' };
+const firstPerson = (r) => { const m = r.match(/^(\S+)(.*)$/); if (!m) return r; const v = m[1]; const fv = IRREG[v] || (/ies$/.test(v) ? v.slice(0, -3) + 'y' : /(ch|sh|x|ss)es$/.test(v) ? v.slice(0, -2) : /s$/.test(v) ? v.slice(0, -1) : v); return 'I ' + fv + m[2]; };
 
 // Small style-specific color, so two people with the same situation still sound different.
 const COLOR = {
@@ -45,32 +46,134 @@ const COLOR = {
   passiveAggressive: ["But sure, I'm the problem.", "Not that anyone asked me.", "It's fine. Everything's fine."],
 };
 
+const ACT_WORD = { chess: ['play chess', 'chess'], cards: ['play cards', 'cards'], boardGames: ['play board games', 'board games'], pool: ['shoot pool', 'pool'], wordGames: ['play word games', 'word games'], trivia: ['quiz each other', 'trivia'], cooking: ['cook', 'cooking'], baking: ['bake', 'baking'], workout: ['work out', 'workouts'], yoga: ['do yoga', 'yoga'], swimming: ['swim', 'the pool'], sunbathing: ['lay out', 'tanning'], singing: ['sing', 'singing'], dancing: ['dance', 'dance parties'], crafts: ['do crafts', 'crafts'], storytelling: ['tell stories', 'stories'], pranks: ['prank people', 'pranks'], basketball: ['play basketball', 'basketball'], makeovers: ['do makeovers', 'makeovers'], napping: ['nap', 'naps'] };
+const PRO = { M: ['he', 'him', 'his'], F: ['she', 'her', 'her'], NB: ['they', 'them', 'their'] };
+const pro = (s, id, i) => (PRO[s.cast[id]?.gender] || PRO.NB)[i];
+
 function bondSentence(s, rng, id, x) {
   const k = classify(s, id, x).kind, X = n(s, x);
-  const jokes = bond(s, id, x).jokes;
+  const b = bond(s, id, x);
+  const jokes = b.jokes;
+  const shared = (s.profiles?.[id]?.interests || []).find(i => (s.profiles?.[x]?.interests || []).includes(i));
+  const sw = shared && ACT_WORD[shared];
+  const toldMe = (s.disclosures?.[x] || []).filter(d => d.to.includes(id)).pop();
+  const iTold = (s.disclosures?.[id] || []).filter(d => d.to.includes(x)).pop();
+  const al = s.alliances.find(a => a.active && a.members.includes(id) && a.members.includes(x));
+  const promise = s.facts.find(f => !f.retired && f.kind === 'promise' && f.holder === x && f.target === id && f.truth !== false);
+  const days = b.history.length;
+  const f = (arr) => fresh(s, rng, id, arr.filter(Boolean));
   switch (k) {
-    case 'fun': return fresh(s, rng, id, [`${X} is my favorite person to just hang out with. We laugh all day${jokes.length ? ` — ${jokes[0]} is going to be in my head forever` : ''}. Honestly, half of it isn't even about the game.`, `${X} keeps me sane. We make fun of everybody, and I forget I'm on a game show.`, `I don't even talk game with ${X}. We just laugh. Which, honestly, might be a mistake.`]);
-    case 'confidant': return fresh(s, rng, id, [`${X} is the person I tell everything to. Real stuff, not game stuff. ${X} knows things about my life nobody else in there knows.`, `When I'm falling apart, it's ${X} who finds me. I trust ${X} with my heart, not just my game.`, `${X} knows about my family, my fears, all of it. Telling ${X} things doesn't feel like a risk. That scares me a little.`]);
-    case 'strategic': return fresh(s, rng, id, [`${X} and I have a deal, and so far ${X} has kept every single promise. That's rare in there.`, `I don't know if ${X} and I would be friends outside, but in this game? ${X} is my number one.`, `${X} and I don't hang out much. We don't have to. When it's time to vote, we vote together.`, `${X} has my back in the game, and I have ${X}'s. It's business, and it's the best business I have in here.`]);
-    case 'romantic': return fresh(s, rng, id, [`${X}... I didn't come in here looking for this. But it's real. I know it paints a target on us, and I don't care.`, `I'm falling for ${X}, which is the dumbest thing I could do in this game. I'm doing it anyway.`]);
-    case 'unrequited': return fresh(s, rng, id, [`I think I have feelings for ${X}. I can't tell if ${X} feels the same, and that's eating at me.`, `Every time ${X} laughs at something I say, I lose a whole night of sleep. It's embarrassing.`]);
-    case 'wounded': return fresh(s, rng, id, [`I love ${X}. I do. But after what happened, I can't fully trust ${X} anymore, and that breaks my heart.`, `${X} and I made up — emotionally. Strategically? I'm watching ${X}.`]);
-    default: return fresh(s, rng, id, [`${X} is probably the closest thing I have to an ally right now.`, `If I had to trust one person tonight, it would be ${X}. That's not saying much in this house.`, `${X} and I check in every day. It's not a deal yet, but it's something.`]);
+    case 'fun': return f([
+      sw && `${X} and I ${sw[0]} pretty much every day. It's the only time I forget there's a vote on Thursday.`,
+      sw && `If you can't find me, I'm probably doing ${sw[1]} with ${X}.`,
+      jokes.length && `${X} and I have this running joke about ${jokes[jokes.length - 1]}. Nobody else gets it, and that's the point.`,
+      `${X} is my favorite person to just hang out with. Half of it isn't even about the game.`,
+      `${X} keeps me sane in here.`,
+      `I don't even talk game with ${X}. We just laugh, which might be a mistake.`,
+      `${X} could make me laugh during a nomination ceremony.`,
+      `Some days the best part of this house is sitting on the couch roasting people with ${X}.`]);
+    case 'confidant': return f([
+      toldMe && `${X} told me about ${toldMe.topic === 'family' ? `${pro(s, x, 2)} family` : toldMe.topic === 'hardship' ? 'the hardest thing ' + pro(s, x, 0) + "'s ever been through" : toldMe.topic === 'insecurity' ? 'something ' + pro(s, x, 0) + "'s really insecure about" : pro(s, x, 2) + ' ' + toldMe.topic}. You don't tell just anybody that.`,
+      iTold && `I told ${X} about ${iTold.topic === 'family' ? 'my family' : iTold.topic === 'hardship' ? 'the worst year of my life' : 'my ' + iTold.topic}. I've never said that out loud in this house.`,
+      `${X} is the person I tell everything to — real stuff, not game stuff.`,
+      `When I'm falling apart, it's ${X} who finds me.`,
+      `${X} knows things about my life nobody else in here knows.`,
+      `Telling ${X} things doesn't feel like a risk. That scares me a little.`,
+      `${X} is the first person I look for when something goes wrong.`]);
+    case 'strategic': return f([
+      al && `${X} and I are both in ${al.name}, but honestly? ${X} is the only one in it I'd bet on.`,
+      promise && `${X} promised me ${promise.what === 'safety' ? 'safety' : promise.what === 'their vote' ? 'a vote' : 'information'}, and so far ${pro(s, x, 0)} has kept it.`,
+      `${X} and I have a deal, and so far ${X} has kept every single promise.`,
+      `I don't know if ${X} and I would be friends outside, but in this game ${X} is my number one.`,
+      `${X} and I don't hang out much. When it's time to vote, we vote together.`,
+      `${X} has my back in the game, and I have ${X}'s. It's business.`,
+      days > 6 && `${X} and I have been through ${Math.min(days, 30)} different conversations about this game, and we've never once been on opposite sides.`]);
+    case 'romantic': return f([
+      `${X}... I didn't come in here looking for this. But it's real.`,
+      `I'm falling for ${X}, which is the dumbest thing I could do in this game.`,
+      `Everyone keeps calling ${X} and me a showmance. I keep saying no. I'm lying.`,
+      `If ${X} goes home before me, I don't know how I play this game.`,
+      `${X} and I are a target now. I know it. I'd still do it again.`]);
+    case 'unrequited': return f([
+      `I think I have feelings for ${X}. I can't tell if ${X} feels the same.`,
+      `Every time ${X} laughs at something I say, I lose a whole night of sleep.`,
+      `${X} hugged me goodnight and I've been thinking about it for three hours. This is a problem.`]);
+    case 'wounded': {
+      const c = (s.conflicts || []).filter(c0 => (c0.a === id && c0.b === x)).pop();
+      return f([
+        c && `${X} ${c.aSays}. I forgave ${pro(s, x, 1)}. Forgiving isn't the same as trusting.`,
+        `I love ${X}. But after what happened, I can't fully trust ${pro(s, x, 1)} anymore.`,
+        `${X} and I made up — emotionally. Strategically? I'm watching ${pro(s, x, 1)}.`,
+        `We hugged it out. I still sleep with one eye open around ${X}.`]);
+    }
+    default: return f([
+      `${X} is probably the closest thing I have to an ally right now.`,
+      `If I had to trust one person tonight, it would be ${X}. That's not saying much in this house.`,
+      `${X} and I check in every day. It's not a deal yet, but it's something.`,
+      `I'm starting to think ${X} could be somebody I work with.`,
+      `${X} hasn't lied to me yet, which in here makes ${pro(s, x, 1)} a best friend.`]);
   }
 }
 
 function distrustSentence(s, rng, id, x) {
   const X = n(s, x);
+  const f = (arr) => fresh(s, rng, id, arr.filter(Boolean));
   const c = openConflicts(s).find(c0 => (c0.a === id && c0.b === x) || (c0.b === id && c0.a === x));
   if (c) {
-    if (c.a === id) return fresh(s, rng, id, [`And ${X}? ${X} ${c.aSays.replace(/\bme\b/g, 'me').replace(/\bmy\b/g, 'my')}. I haven't forgotten. I won't.`, `${X} ${c.aSays}. You don't come back from that with me.`]);
-    return fresh(s, rng, id, [`${X} is still mad at me about what happened on Day ${c.cause.day}. My side? ${cap(c.bSays)}. I'm not going to keep apologizing forever.`, `${X} hasn't let go of Day ${c.cause.day}. I get why. But ${c.bSays}.`]);
+    if (c.a === id) return f([
+      `${X} ${c.aSays}. I haven't forgotten.`, `${X} ${c.aSays}. You don't come back from that with me.`,
+      `Day ${c.cause.day}. That's when ${X} showed me who ${pro(s, x, 0)} really is.`,
+      c.witnesses?.length && `The whole house saw what happened with ${X}. I'm not the crazy one here.`,
+      c.apologies?.length && `${X} apologized. I heard it. I just didn't believe it.`,
+      `Every time ${X} smiles at me I remember Day ${c.cause.day}.`]);
+    return f([
+      `${X} is still mad at me about Day ${c.cause.day}. My side? ${cap(c.bSays)}.`,
+      `${X} hasn't let go of Day ${c.cause.day}. I get why. But ${c.bSays}.`,
+      `I've tried with ${X}. At some point I have to stop apologizing for playing the game.`,
+      `${X} and I are not okay, and everybody in that house knows it.`]);
   }
-  if (believesTargeted(s, id, x) > 0.5) return `I know ${X} wants me out. I heard it from someone I trust, and it lines up with everything I've seen.`;
+  if (believesTargeted(s, id, x) > 0.5) return f([`I know ${X} wants me out. I heard it from someone I trust.`, `My name has come out of ${X}'s mouth. I know it has.`, `${X} is coming for me. Fine. I'm coming first.`]);
   const g = s.memory[id].grudges[x] || 0;
-  if (g > 30) return `${X}? I'm still angry about how ${X} ${(s.memory[id].log.filter(l => l.other === x && l.type === 'grudge').pop()?.reason || 'treated me').replace(/\bthem\b/g, 'me').replace(/\btheir\b/g, 'my')}.`;
-  if ((ws(s).day || 99) < 10) return fresh(s, rng, id, [`I can't read ${X} yet, and that makes me nervous.`, `${X} is hard to figure out. Very friendly, very vague.`]);
-  return fresh(s, rng, id, [`I don't trust ${X}. Every time I talk to ${X}, I walk away knowing less than I did before.`, `${X} tells everybody what they want to hear. I've noticed.`]);
+  const why = (s.memory[id].log.filter(l => l.other === x && l.type === 'grudge').pop()?.reason || '').replace(/\bthem\b/g, 'me').replace(/\btheir\b/g, 'my');
+  if (g > 30 && why) return f([`${X}? I'm still angry about how ${X} ${why}.`, `I don't forget things like how ${X} ${why}.`, `${X} ${why}. Remember that, because I do.`]);
+  if ((ws(s).day || 99) < 10) return f([`I can't read ${X} yet, and that makes me nervous.`, `${X} is hard to figure out. Very friendly, very vague.`, `${X} asks a lot of questions and doesn't answer many.`]);
+  return f([`I don't trust ${X}. Every time I talk to ${X}, I walk away knowing less than I did before.`, `${X} tells everybody what they want to hear. I've noticed.`, `${X} is always in the room when a plan gets made. Always.`, `${X} has been way too nice to me lately. That's how I know something's up.`, `I can't put my finger on it with ${X}, but something's off.`]);
+}
+
+// What happened today, in the houseguest's own words — built from the actual feed moment, so the
+// Diary Room talks about this day's events rather than general feelings.
+const TOPIC_WORD = { childhood: 'growing up', family: 'my family', embarrassing: 'the most embarrassing thing I ever did', career: 'my job back home', hardship: 'the hardest time in my life', insecurity: 'something I am really insecure about', dating: 'my dating life', ambition: 'what I want to do with my life', hobby: 'my hobbies' };
+function todayLine(s, rng, id, e) {
+  const who = e.who || [];
+  const other = who.find(x => x !== id);
+  const O = other ? n(s, other) : 'somebody';
+  const first = who[0] === id;
+  const T = e.target && s.cast[e.target] ? n(s, e.target) : null;
+  const pick = (arr) => fresh(s, rng, id, arr);
+  switch (e.type) {
+    case 'gossip': { const C = e.about && s.cast[e.about] ? n(s, e.about) : null; return first ? pick([`I told ${O} what I think about ${C || 'certain people'} today. Maybe I said too much.`, `I had to vent to ${O} about ${C || 'somebody'}. I trust ${O} not to repeat it. I hope.`]) : pick([`${O} pulled me aside today about ${C || 'someone'}. Now I can't stop watching ${C || 'them'}.`, `So ${O} tells me ${C ? `${C} has been` : 'people are'} up to something. I don't know if ${O} is helping me or using me.`]); }
+    case 'strategy': return first ? pick([`I sat down with ${O} today and said it out loud: ${T || 'somebody'} has to go.`, `${O} and I went through the whole house today. ${T ? `I put ${T}'s name on the table.` : ''}`]) : pick([`${O} came to me today with ${T ? T + "'s name" : 'a name'}. I nodded. Whether I meant it is my business.`, `${O} wants ${T || 'somebody'} gone. I'm filing that away.`]);
+    case 'campaign': return first ? pick([`I talked to ${O} today and laid it all out. I think I got through.`, `I begged ${O} for a vote today. I hate begging.`]) : pick([`${O} came to me today asking for my vote. I didn't give a straight answer.`, `${O} campaigned to me for twenty minutes today. Hard to say no to a face like that.`]);
+    case 'hohPitch': return first ? pick([`I went up to the HOH room today. ${T ? `I put ${T}'s name in ${O}'s head.` : 'I just needed to know where I stand.'}`, `I knocked on the HOH door today. Everybody's doing it, so I'd better be doing it better.`]) : pick([`${O} came up to my room today${T ? ` pushing ${T}` : ''}. Everyone has a suggestion when you have the key.`, `${O} visited the HOH room today. I listened. I didn't promise anything.`]);
+    case 'conflict': {
+      if (e.beat === 'publicFight') return pick([`${O} and I got into it in front of the whole house today. I'm not sorry.`, `Today blew up. ${O} and I said things we can't take back.`]);
+      if (e.beat === 'privateConfrontation') return pick([`I finally sat ${O} down today and had it out. It didn't go the way I wanted.`, `${O} and I had the talk today. I'm still shaking.`]);
+      if (e.beat === 'apology') return pick([`${O} and I tried to make peace today.`, `There was an apology today. I'm still deciding what it's worth.`]);
+      if (e.beat === 'coldShoulder') return `I'm not talking to ${O}. ${O} knows why.`;
+      return pick([`I can't stop thinking about this thing with ${O}.`, `Everybody's talking about me and ${O}. Great.`]);
+    }
+    case 'flirt': return pick([`${O} and I had a moment today. I'm trying not to read into it. I'm reading into it.`, `I don't know what's happening with ${O}, but I like it.`]);
+    case 'friendship': return pick([`${O} said something to me today I'm going to remember for a long time.`, `${O} and I had a real talk today. Not game. Just us.`]);
+    case 'personal': return first ? pick([`I told ${O} about ${TOPIC_WORD[e.topic] || 'my life back home'} today. I don't open up like that a lot.`, `Today I let ${O} in a little. That's scary in this house.`]) : pick([`${O} told me about ${e.topic && TOPIC_WORD[e.topic] ? TOPIC_WORD[e.topic].replace(/\bmy\b/, 'their').replace(/\bI\b/, 'they') : 'their life back home'} today. I didn't expect that.`, `${O} opened up to me today. I feel like I know ${O} now.`]);
+    case 'emotional': return first ? pick([`I had a rough moment today. ${other ? `${O} was there for me.` : 'I needed to be alone.'}`, `I broke down a little today. This house gets to you.`]) : pick([`${O} was having a hard time today, so I sat with them.`, `I found ${O} crying today. It reminded me we're all real people in here.`]);
+    case 'alliance': case 'allianceForm': return pick([`We had an alliance meeting today. Everybody said the right things. Now we find out who meant it.`, `My alliance got together today. ${T ? `${T} is the name.` : ''}`]);
+    case 'final2': return `${O} and I made a final two today. I mean it. I think ${O} means it too.`;
+    case 'leak': return first ? `I told ${O} something today I probably shouldn't have. It had to be done.` : `${O} told me today who's coming after me. Now I know.`;
+    case 'paranoia': return first ? pick([`I walked in on ${O} whispering today. Everything went quiet. That's never good.`, `Something's going on behind my back. I saw it today.`]) : `${O} caught me whispering today and freaked out. ${O} is not wrong to be nervous.`;
+    case 'update': return pick([`Today was all about counting votes and reading faces.`, `Today I spent the whole afternoon figuring out where everybody stands.`, `The house got loud today. Everybody's scrambling.`]);
+    case 'activity': return e.winner === id ? pick([`I won ${e.activity === 'chess' ? 'at chess' : 'our game'} today. I needed a win, even a tiny one.`, `Small victory today: I beat ${O}. I'll take it.`]) : pick([`${O} and I just played games all afternoon. It was the first time I forgot about the vote.`, `We had fun today. That matters in here.`]);
+    default: return null;
+  }
 }
 
 // moment: 'hoh' | 'nominator' | 'nominated' | 'unawareTarget' | 'awareTarget' | 'vetoWin' | 'replacement' | 'evictedAlly' | 'finalist' | 'general'
@@ -126,7 +229,7 @@ export function diarySession(s, rng, id, moment, extra = {}) {
       const other = (ws.nominees || []).find(x => x !== id);
       add(extra.when === 'week' ? fresh(s, rng, id, [`The Veto meeting is over, and I'm still sitting in that chair.`, `So I'm stuck on the block. Now I have three days to save myself.`]) : fresh(s, rng, id, [`It's eviction day, and I've talked to everyone who would listen.`, `I've done everything I can. Now it's up to the house.`]));
       const friends = act.filter(x => !(ws.nominees || []).includes(x) && x !== ws.hoh && (getRel(s, x, id).aff > 25 || bond(s, id, x).strategic > 25));
-      add(friends.length ? `I'm counting on ${listNames(friends.slice(0, 3).map(x => n(s, x)))}. If they're with me, I'm staying.` : `I honestly don't know if I have a single vote locked.`);
+      add(friends.length ? fresh(s, rng, id, [`I'm counting on ${listNames(friends.slice(0, 3).map(x => n(s, x)))}. If they're with me, I'm staying.`, `${listNames(friends.slice(0, 3).map(x => n(s, x)))} looked me in the eye and said they've got me.`, `My votes are ${listNames(friends.slice(0, 3).map(x => n(s, x)))}. I need one more, and I'll find it.`]) : fresh(s, rng, id, [`I honestly don't know if I have a single vote locked.`, `Nobody will give me a straight answer. That's an answer.`]));
       if (other) add(getRel(s, id, other).aff > 30 ? `And if I go, I hope ${n(s, other)} wins this whole thing. I mean that.` : `If the house keeps ${n(s, other)} over me, they're making a huge mistake.`);
       break;
     }
@@ -148,6 +251,7 @@ export function diarySession(s, rng, id, moment, extra = {}) {
     }
     case 'storyline': {
       const x = extra.about;
+      if (extra.today) add(todayLine(s, rng, id, extra.today));
       if (x && s.cast[x]) {
         const c = openConflicts(s).find(c0 => (c0.a === id && c0.b === x) || (c0.b === id && c0.a === x));
         const k = classify(s, id, x).kind;
@@ -165,7 +269,7 @@ export function diarySession(s, rng, id, moment, extra = {}) {
   const knownPlan = s.facts.find(f => !f.retired && f.kind === 'hohPlan' && f.week === s.weekIndex && knows(f, id) && f.holder !== id && f.target !== id);
   const knownAlliance = s.facts.find(f => !f.retired && f.kind === 'alliance' && knows(f, id) && !s.alliances.find(a => a.id === f.allianceId)?.members.includes(id) && s.alliances.find(a => a.id === f.allianceId)?.active);
   if (knownPlan && rng.chance(0.8)) add(`What ${n(s, knownPlan.target)} doesn't know is that ${n(s, knownPlan.target)} is the real target this week. ${n(s, knownPlan.holder)} told me.`);
-  else if (knownAlliance && rng.chance(0.6)) { const al = s.alliances.find(a => a.id === knownAlliance.allianceId); add(`I know ${al.members.filter(m => s.hg[m]?.status === 'active').map(m => n(s, m)).join(' and ')} are working together. They think nobody knows. I know.`); }
+  else if (knownAlliance && rng.chance(0.35)) { const al = s.alliances.find(a => a.id === knownAlliance.allianceId); add(`I know ${al.members.filter(m => s.hg[m]?.status === 'active').map(m => n(s, m)).join(' and ')} are working together. ${fresh(s, rng, id, ['They think nobody knows. I know.', 'They\'re not as sneaky as they think.', 'I\'ve watched them all week.', 'I\'m keeping that in my back pocket.'])}`); }
   else if (ws.hoh && ws.hoh !== id && moment === 'general') add(getRel(s, ws.hoh, id).aff > 30 ? `I think I'm safe with ${n(s, ws.hoh)} this week. I think.` : `I have no idea where I stand with ${n(s, ws.hoh)}, and that scares me.`);
 
   // 3) Trust — with the kind of bond
@@ -179,10 +283,14 @@ export function diarySession(s, rng, id, moment, extra = {}) {
   // 5) Worry
   const show = act.find(x => classify(s, id, x).kind === 'romantic');
   const threat = act.find(x => believesTargeted(s, id, x) > 0.5);
-  if (ws.nominees?.includes(id) && moment !== 'nominated' && act.length >= 2 && moment !== 'finalist') add(`I'm on the block. I need votes, and I don't know if I have them.`);
-  else if (show && rng.chance(0.5)) add(`My biggest worry is that ${n(s, show)} and I are seen as a pair. Pairs go home.`);
-  else if (threat && !['awareTarget'].includes(moment) && rng.chance(0.6)) add(`What keeps me up at night is ${n(s, threat)}. I know my name has come out of ${n(s, threat)}'s mouth.`);
-  else if (act.length <= 8 && rng.chance(0.5)) add(`Jury is here, and now every move I make, I have to think about who's sitting in those chairs judging me.`);
+  if (ws.nominees?.includes(id) && moment !== 'nominated' && act.length >= 2 && moment !== 'finalist') {
+    const fr = act.filter(x => !(ws.nominees || []).includes(x) && x !== ws.hoh && getRel(s, x, id).aff > 25).map(x => n(s, x));
+    const voters = act.filter(x => !(ws.nominees || []).includes(x) && x !== ws.hoh).length;
+    add(fresh(s, rng, id, [`I'm on the block, and I need ${Math.floor(voters / 2) + 1} votes. Right now I can count ${fr.length}.`, fr.length ? `If ${fr.slice(0, 2).join(' and ')} ${fr.length > 1 ? 'stick' : 'sticks'} with me, I might survive this.` : `I don't have a single vote I'd bet my life on.`, `Sitting on the block is the loneliest feeling in this house.`, `Everybody's nice to you when you're on the block. Nobody tells you the truth.`]));
+  }
+  else if (show && rng.chance(0.45)) add(fresh(s, rng, id, [`My biggest worry is that ${n(s, show)} and I are seen as a pair. Pairs go home.`, `Every time ${n(s, show)} and I sit together, I can feel the house counting.`, `If anyone splits ${n(s, show)} and me up, it'll be this week.`, `I need to stop cuddling ${n(s, show)} in the hammock in front of everybody.`]));
+  else if (threat && !['awareTarget'].includes(moment) && rng.chance(0.5)) add(fresh(s, rng, id, [`What keeps me up at night is ${n(s, threat)}.`, `I know my name has come out of ${n(s, threat)}'s mouth.`, `${n(s, threat)} is gunning for me. Everybody knows it except ${n(s, threat)}, who thinks it's a secret.`, `If ${n(s, threat)} wins HOH, I'm going up. I'd bet my life on it.`]));
+  else if (act.length <= 8 && rng.chance(0.5)) add(fresh(s, rng, id, [`Jury is here, and every move I make, I have to think about who's sitting in those chairs.`, `There are ${s.juryOrder?.length || 'a few'} people on the jury now. I can't afford to make enemies.`, `Everybody I vote out from now on gets a vote on whether I win. That's terrifying.`, `It's jury phase. Blood on your hands costs more now.`]));
 
   // 6) Strategy and next move
   const pool = act.filter(x => x !== ws.hoh);
@@ -190,12 +298,15 @@ export function diarySession(s, rng, id, moment, extra = {}) {
   const secretPower = s.powers.find(p => p.holder === id && !p.used && !p.expired && !['campDirector', 'prankster'].includes(p.type));
   if (secretPower && rng.chance(0.6)) add(`Nobody knows I'm sitting on the ${cap(secretPower.type)} Power. I just have to pick the right moment.`);
   if (target && moment !== 'nominator' && !(ws.nominees || []).length && s.weekIndex === 1) add(fresh(s, rng, id, [`It's way too early to have a target. Right now I just need people to like me.`, `My plan for now: be everyone's friend, find two people I can actually trust, and stay off the radar.`, `I'm watching who's pairing off. Pairs are dangerous, even on day one.`]));
-  else if (target && moment !== 'nominator' && moment !== 'storyline' || (target && moment === 'storyline' && rng.chance(0.4))) {
+  else if (target && ((moment !== 'nominator' && moment !== 'storyline' && rng.chance(0.75)) || (moment === 'storyline' && !extra.today && rng.chance(0.4)) || (moment === 'storyline' && extra.today && rng.chance(0.2)))) {
     const T = n(s, target);
-    const how = s.cast[id].social.strategic > 65 ? fresh(s, rng, id, [`I need ${T} out before ${T} sees it coming, and I need it to be someone else's blood on the knife.`, `I'm not going to be the one holding the knife. I'll just make sure somebody else picks it up.`, `I'll plant the seed and let the house water it.`]) : (s.cast[id].comp.physical + s.cast[id].comp.endurance) / 2 > 65 ? fresh(s, rng, id, [`Next HOH is mine, and ${T} is going up. Simple.`, `Give me one competition. That's all I need.`]) : fresh(s, rng, id, [`I just have to get the right people to see it the way I do.`, `I can't do it alone. I need numbers.`, `I'm going to be patient. My moment will come.`]);
+    const allyN = act.filter(x => x !== target && getRel(s, id, x).aff > 35 && getRel(s, x, target).aff < 25).map(x => n(s, x));
+    const wins = s.hg[target].record.hoh.length + s.hg[target].record.pov.length;
+    const how = s.cast[id].social.strategic > 65 ? fresh(s, rng, id, [`I need ${T} out before ${T} sees it coming — and I need it to be someone else's blood on the knife.`, `I'll plant the seed and let the house water it.`, allyN.length ? `${allyN[0]} already halfway agrees with me. I just need one more.` : null, `I'm going to whisper ${T}'s name to the right people and walk away.`, `When ${T} goes, nobody will remember it was my idea.`].filter(Boolean)) : (s.cast[id].comp.physical + s.cast[id].comp.endurance) / 2 > 65 ? fresh(s, rng, id, [`Next HOH is mine, and ${T} is going up.`, `Give me one competition. That's all I need.`, `I'm sleeping, eating and training for the next HOH. ${T} should be scared.`, `I win, ${T} goes up. It's that simple.`]) : fresh(s, rng, id, [`I just have to get the right people to see it the way I do.`, allyN.length >= 2 ? `If ${allyN[0]} and ${allyN[1]} are with me, that's enough.` : `I can't do it alone. I need numbers.`, `I'm going to be patient. My moment will come.`, `I'm not making a move until I know I have the votes.`, `For now, I smile at ${T} and wait.`].filter(Boolean));
     const raw = reasonFor(s, id, target);
-    const why = /^has no real bond/.test(raw) ? fresh(s, rng, id, [`Nobody in this house would go to war for ${T}.`, `${T} and I have never had one real conversation.`]) : `I ${firstPerson(raw).replace(/^I /, '')}.`;
-    const lead = fresh(s, rng, id, [`My target? ${T}.`, `If I had the key tomorrow, ${T} goes up.`, `The name I keep coming back to is ${T}.`, `${T} has to go, and soon.`, `Long term? ${T}.`]);
+    const gr = (s.memory[id].log.filter(l => l.other === target && l.type === 'grudge').pop()?.reason || '').replace(/\bthem\b/g, 'me').replace(/\btheir\b/g, 'my');
+    const why = /^holds a grudge/.test(raw) && gr ? fresh(s, rng, id, [`${T} ${gr}.`, `Not after ${T} ${gr}.`]) : /^(has no real bond|thinks nobody would fight|has barely had)/.test(raw) ? fresh(s, rng, id, [`Nobody in this house would go to war for ${T}.`, `${T} and I have never had one real conversation.`]) : /as a social threat/.test(raw) ? fresh(s, rng, id, [`${T} is close with literally everybody.`, `Count ${T}'s friends in this house. I ran out of fingers.`, `${T} would beat anyone in a jury vote.`, `Nobody ever nominates ${T}, and that's exactly the problem.`, `${T} has a friend in every alliance.`]) : /competition threat/.test(raw) ? fresh(s, rng, id, [`${T} wins too much.`, `If ${T} makes the final three, it's over.`, `${T} is a beast in competitions.`, `We can't keep hoping ${T} loses the next one.`]) : /^doesn't trust/.test(raw) ? fresh(s, rng, id, [`I don't trust ${T}.`, `${T} has lied to me at least once that I know of.`, `${T}'s story changes every time I hear it.`, `I've caught ${T} whispering with the other side too many times.`]) : /^can't stand/.test(raw) ? fresh(s, rng, id, [`I can't stand ${T}.`, `Being in a room with ${T} for more than five minutes is a challenge.`, `${T} and I are oil and water.`]) : `I ${firstPerson(raw).replace(/^I /, '')}.`;
+    const lead = fresh(s, rng, id, [`My target? ${T}.`, `If I had the key tomorrow, ${T} goes up.`, `The name I keep coming back to is ${T}.`, `${T} has to go, and soon.`, `Long term? ${T}.`, wins >= 2 ? `${T} has won ${wins} competitions. That number scares me.` : null, `Week ${s.weekIndex}, and I already know who I'd take a shot at: ${T}.`, `Everybody's looking at the wrong person. The one who worries me is ${T}.`].filter(Boolean));
     add(`${lead} ${why} ${how}`);
   }
   if (rng.chance(0.55)) add(fresh(s, rng, id, COLOR[style] || COLOR.chill));
