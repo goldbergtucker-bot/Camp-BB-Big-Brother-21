@@ -107,7 +107,33 @@ export function validateFeedEntry(s, e, day) {
       if (!f || !f.knownBy?.[l.sp]) problems.push(`${s.cast[l.sp].nickname} names ${H}'s secret power without knowing it`);
     }
   }
+  for (const l of e.lines || []) if (l.sp) problems.push(...knowledgeProblems(s, l.sp, l.t));
   return problems;
+}
+
+// Does a line state something its speaker can't know? Checks confident claims about who is
+// targeting whom, secret plans and alliance names against the speaker's own knowledge record.
+// Hedged speculation ("I think...", "maybe...") is allowed — guessing is not knowing.
+const HEDGE = /\b(think|thinks|maybe|might|pretty sure|bet|feel like|guess|wonder|probably|could be|suspect|if )\b/i;
+export function knowledgeProblems(s, speaker, text) {
+  const out = [];
+  if (!text || HEDGE.test(text)) return out;
+  const nick = Object.fromEntries(Object.entries(s.cast).map(([id, c]) => [c.nickname, id]));
+  const names = Object.keys(nick).sort((a, b) => b.length - a.length).map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  if (!names) return out;
+  const re = new RegExp(`\\b(${names})(?:'s real target is| wants| is targeting| plans to backdoor| is gunning for| is coming after) (${names})\\b`, 'g');
+  let m;
+  while ((m = re.exec(text))) {
+    const a = nick[m[1]], b = nick[m[2]];
+    if (a === speaker) continue;
+    const ok = (s.facts || []).some(f => (f.kind === 'targetOf' || f.kind === 'hohPlan') && f.holder === a && f.target === b && f.knownBy?.[speaker]);
+    if (!ok) out.push(`${s.cast[speaker].nickname} states that ${m[1]} is after ${m[2]} without having learned it`);
+  }
+  for (const al of s.alliances || []) {
+    if (!al.name || al.members.includes(speaker) || !text.includes(al.name)) continue;
+    if (!(s.facts || []).some(f => f.kind === 'alliance' && f.allianceId === al.id && f.knownBy?.[speaker])) out.push(`${s.cast[speaker].nickname} names the alliance "${al.name}" without knowing it exists`);
+  }
+  return out;
 }
 
 // Diary Room sessions: the speaker must be in the game that day (a juror or Camp Comeback loser
@@ -117,5 +143,6 @@ export function validateDiary(s, d) {
   if (!inHouse(s, d.id, d.day ?? 0, d.pageIdx) && d.moment !== 'evictedAlly' && d.moment !== 'finalist') problems.push(`${s.cast[d.id]?.nickname} is not in the house on day ${d.day}`);
   const leak = leaksTwist(s, (d.lines || []).join(' '), d.day ?? 0);
   if (leak) problems.push(`mentions the ${leak} twist before it is revealed`);
+  for (const l of d.lines || []) problems.push(...knowledgeProblems(s, d.id, l));
   return problems;
 }
