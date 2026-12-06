@@ -1,4 +1,4 @@
-[README.md](https://github.com/user-attachments/files/35925648/README.md)
+[README.md](https://github.com/user-attachments/files/35927711/README.md)
 [README.md](https://github.com/user-attachments/files/35909499/README.md)
 [README.md](https://github.com/user-attachments/files/35902115/README.md)
 # Camp BB Simulator — Big Brother 21 format
@@ -79,3 +79,10 @@ on Sunday). Week 3's live show includes Camp Comeback, Week 10's contains the fu
 the season ends with Final HOH Part 1 and the Finale — 40 episodes in all. Each episode airs once the game
 steps it covers have been played, and uses only that week's game pages, Live Feed scenes and Diary Rooms
 recorded by then.
+
+## Continuity and the season record
+`js/game/continuity.js` derives, from the game's page log, who is physically in the house on any day
+(including BB21's Camp Comeback rules) and when each twist is revealed. Every Live Feed entry,
+Diary Room session and episode scene is validated against it before it is kept; a Camp Comeback
+loser, an evictee or an unannounced twist can never enter the story. `js/social/feedmemory.js`
+and `js/social/variety.js` track what the feeds have already said and re-word recycled lines.
