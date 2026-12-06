@@ -59,9 +59,22 @@ export function factText(s, f) {
     case 'hohPlan': return f.backdoor ? `${n(f.holder)} plans to backdoor ${n(f.target)}` : `${n(f.holder)} is targeting ${n(f.target)}`;
     case 'power': return `${n(f.holder)} has the ${f.power} power`;
     case 'alliance': { const a = s.alliances.find(x => x.id === f.allianceId); return a ? `${a.members.map(n).join(', ')} are working together` : 'there is an alliance'; }
-    case 'promise': return `${n(f.holder)} promised ${n(f.target)} ${f.what}`;
+    case 'promise': return f.what === 'information' ? `${n(f.holder)} promised to feed ${n(f.target)} information` : f.what === 'safety' ? `${n(f.holder)} promised ${n(f.target)} safety` : `${n(f.holder)} promised ${n(f.target)} ${f.what}`;
     case 'vote': return `${n(f.holder)} voted to evict ${n(f.target)}`;
     case 'showmance': return `${n(f.holder)} and ${n(f.target)} have a showmance`;
     default: return f.text || '';
   }
 }
+
+// A fact in the speaker's voice: "I" for themselves, "you" for the listener.
+export function factFor(s, f, speaker, listener) {
+  let t = factText(s, f);
+  const n = id => s.cast[id]?.nickname || '?';
+  const sp = n(speaker), li = listener ? n(listener) : null;
+  if (t.startsWith(sp + ' ')) t = 'I ' + t.slice(sp.length + 1).replace(/^has /, 'have ').replace(/^wants /, 'want ').replace(/^is /, 'am ').replace(/^plans /, 'plan ');
+  t = t.replace(new RegExp(`\\b${sp}\\b`, 'g'), 'me');
+  if (li) t = t.replace(new RegExp(`^${li} `), 'you ').replace(new RegExp(`\\b${li}\\b`, 'g'), 'you').replace(/^you has /, 'you have ').replace(/^you wants /, 'you want ').replace(/^you is /, 'you are ');
+  t = t.replace(/\btheir vote\b/, speaker && t.startsWith('I ') ? 'my vote' : 'their vote');
+  return t;
+}
+
