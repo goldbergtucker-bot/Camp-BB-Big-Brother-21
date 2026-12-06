@@ -63,7 +63,9 @@ export function raiseConflict(s, a, b, type, day, opts = {}) {
   }
   // How hard it hits depends on how close they were.
   const closeness = Math.max(0, getRel(s, a, b).aff) + bond(s, a, b).strategic / 2 + bond(s, a, b).intimacy / 2;
-  const intensity = clamp((opts.severity || 30) + closeness / 3 + (s.memory[a].params.bitterness * 20), 10, 100);
+  // The stakes rise as the season goes on: the same betrayal hits harder in Week 9 than in Week 1.
+  const stakes = type === 'personal' ? 1 : 0.8 + Math.min(0.6, (s.weekIndex - 1) * 0.06);
+  const intensity = clamp(((opts.severity || 30) + closeness / 3 + (s.memory[a].params.bitterness * 20)) * stakes, 10, 100);
   const c = {
     id: 'c' + (s.conflicts.length + 1), a, b, type, startedDay: day, lastDay: day, stage: 'brewing', intensity: Math.round(intensity),
     cause: { type, day, text: t.third }, causes: [{ type, day, text: t.third, full: `${n(s, b)} ${t.third}`, aggrieved: a }],
@@ -122,7 +124,7 @@ function beat(s, rng, c, ctx) {
       bondEvent(s, a, friend, { intimacy: 4 }, day, `${n(s, a)} vented to ${n(s, friend)} about ${n(s, b)}`);
       const fr = getRel(s, friend, b).aff;
       const lines = [A(`${n(s, a)} pulls ${n(s, friend)} into ${rng.pick(['the storage room', 'the Canoe bedroom', 'the bathroom', 'the hammock'])}.`), P(s, rng, a, 'vent', { n: n(s, b), g }),
-        P(s, rng, friend, 'question'), L(s, rng, a, `${n(s, b)} ${c.aSays}. ${rng.pick(['No warning. Nothing.', 'I found out like everybody else did.', 'And then acted like nothing happened.'])}`),
+        P(s, rng, friend, 'infoReact'), L(s, rng, a, `${n(s, b)} ${c.aSays}. ${rng.pick(['No warning. Nothing.', 'I found out like everybody else did.', 'And then acted like nothing happened.'])}`),
         fr > 40 ? L(s, rng, friend, `I love you both. I'm not picking a side on this one. But I hear you.`) : P(s, rng, friend, 'agree'),
         P(s, rng, a, 'leave')];
       if (fr > 40) bondEvent(s, friend, a, { intimacy: 2 }, day, null); else bondEvent(s, friend, b, { betrayal: 3 }, day, `heard ${n(s, a)}'s side about ${n(s, b)}`, false);
@@ -177,7 +179,7 @@ function beat(s, rng, c, ctx) {
   }
 
   if (c.stage === 'confronted') {
-    const explode = (tempA < 50 || tempB < 45 || c.intensity > 70) && rng.chance(0.65);
+    const explode = (tempA < 50 || tempB < 45 || c.intensity > 70 || (s.weekIndex >= 5 && c.intensity > 50)) && rng.chance(Math.min(0.85, 0.5 + s.weekIndex * 0.03)) && !(c.type === 'personal' && s.weekIndex < 4);
     if (explode && (ctx.used.fight || 0) < 1) {
       ctx.used.fight = (ctx.used.fight || 0) + 1;
       return publicFight(s, rng, c, ctx, entry);
@@ -200,7 +202,7 @@ function beat(s, rng, c, ctx) {
       const lines = [A(`${n(s, hurt)} is lying in bed with the lights off. ${n(s, comforter)} sits on the edge of the bed.`), P(s, rng, comforter, 'checkIn'),
         L(s, rng, hurt, `I keep replaying it. ${getRel(s, hurt, hurt === a ? b : a).aff > -10 ? 'I actually liked them. That\'s the worst part.' : 'I meant what I said. I just hate that everybody saw it.'}`, { mood: 'sad' }),
         P(s, rng, comforter, 'comfort'), A(`They stay there quietly for a while.`)];
-      return entry('aftermath', [comforter, hurt], `The morning after the blowup, ${n(s, comforter)} comforts ${n(s, hurt)}, who keeps replaying the fight with ${n(s, hurt === a ? b : a)}.`, lines, 1.6, { tags: ['conflict', 'emotional'] });
+      return entry('aftermath', [comforter, hurt], `After the blowup, ${n(s, comforter)} comforts ${n(s, hurt)}, who keeps replaying the fight with ${n(s, hurt === a ? b : a)}.`, lines, 1.6, { tags: ['conflict', 'emotional'] });
     }
   }
 
@@ -238,7 +240,7 @@ function beat(s, rng, c, ctx) {
         if (lis) {
           if (c.knownBy.includes(lis)) return null;
           c.knownBy.push(lis); c.lastGossip = day;
-          const lines = [L(s, rng, by, `Did you notice ${n(s, a)} and ${n(s, b)} still aren't talking?`), P(s, rng, lis, 'question'), L(s, rng, by, `Ever since ${n(s, b)} ${c.cause.text}. It's been weird for days.`), P(s, rng, lis, rng.chance(0.5) ? 'unsure' : 'agree')];
+          const lines = [L(s, rng, by, `Did you notice ${n(s, a)} and ${n(s, b)} still aren't talking?`), P(s, rng, lis, 'infoReact'), L(s, rng, by, `Ever since ${n(s, b)} ${c.cause.text}. It's been weird for days.`), P(s, rng, lis, rng.chance(0.5) ? 'unsure' : 'agree')];
           return entry('gossip', [by, lis], `${n(s, by)} fills ${n(s, lis)} in on the ongoing cold war between ${n(s, a)} and ${n(s, b)}.`, lines, 1.1, { about: [a, b] });
         }
       }
@@ -322,7 +324,7 @@ export function conflictDay(s, rng, ctx) {
   for (const a of ctx.people) {
     const ann = s.memory[a].annoy || {};
     for (const [b, v] of Object.entries(ann)) {
-      if (v >= 12 && isActive(s, b) && !conflictBetween(s, a, b)) { raiseConflict(s, a, b, 'personal', ctx.day, { severity: 15 }); ann[b] = 0; }
+      if (v >= 20 && s.weekIndex >= 2 && isActive(s, b) && !conflictBetween(s, a, b)) { raiseConflict(s, a, b, 'personal', ctx.day, { severity: 15 }); ann[b] = 0; }
     }
   }
   return out;
