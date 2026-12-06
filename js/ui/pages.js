@@ -83,11 +83,16 @@ const R = {
       <p>${nm(d.director)} is the Camp Director${d.tiebreak ? ' after a random tiebreak' : ''}. They are safe this week and cannot play in the first Head of Household competition.</p>`;
   },
 
-  banishment(pg) {
+  banishSelect(pg) {
     const d = pg.data;
     return `<div class="grid">${P(d.director, ['Camp Director'], 'big')}</div>
-      <p>The Camp Director must banish four campers. ${nk(d.director)} banishes:</p>
-      ${grid(d.banished)}
+      <p>The Camp Director's first job: banish four campers. They will be dropped in the woods for <b>Hit the Road</b>, and only three will make it back into the game.</p>
+      ${grid(d.banished, id => [d.reasons?.[id] ? `${nk(d.director)} ${e(d.reasons[id])}` : ''])}`;
+  },
+
+  banishment(pg) {
+    const d = pg.data;
+    return `<p>${d.banished.map(nk).join(', ')} are dropped in a pitch-black forest and race back to camp.</p>
       <p class="title-box" style="font-size:18px">Hit the Road</p>
       ${compHeader(d.comp)}
       ${resultsTable(d.result)}
