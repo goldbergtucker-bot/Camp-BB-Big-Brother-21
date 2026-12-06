@@ -192,11 +192,19 @@ export function diarySession(s, rng, id, moment, extra = {}) {
   switch (moment) {
     case 'hoh': add(fresh(s, rng, id, [`I am the Head of Household! This is my camp now.`, `HOH. I needed this so badly. My whole body is shaking.`, `Winning HOH feels unreal. And now I actually have to make decisions.`])); break;
     case 'nominator': {
-      const plan = extra.plan;
-      if (plan?.backdoor) add(`Here's the secret: neither of my nominees is my target. If the Veto gets used, ${n(s, plan.target)} goes up. It's a backdoor, and nobody can know.`);
-      else if (plan) add(`${n(s, plan.target)} is my target this week. I ${firstPerson(reasonFor(s, id, plan.target)).replace(/^I /, '')}.`);
-      const friend = (extra.nominees || []).find(x => getRel(s, id, x).aff > 30);
-      if (friend) add(`Putting ${n(s, friend)} up hurt. ${bond(s, id, friend).intimacy > 30 ? `${n(s, friend)} has told me things I'll never repeat to anyone. And I just put ${n(s, friend)} on the block.` : `I hope ${n(s, friend)} understands it's a pawn move.`}`);
+      // The real reasons — the same motives the ceremony was built from (js/game/motives.js).
+      const plan = extra.plan, motives = extra.motives || {};
+      if (plan?.backdoor) add(fresh(s, rng, id, [`Here's the secret: neither of my nominees is my target. If the Veto gets used, ${n(s, plan.target)} goes up.`, `My nominees are pawns. The person I actually want out is ${n(s, plan.target)}, and ${n(s, plan.target)} has no idea.`]));
+      if (plan?.motive?.priv && plan.backdoor) add(plan.motive.priv);
+      for (const x of Object.keys(motives)) {
+        const m = motives[x];
+        if (!m?.priv || !s.cast[x]) continue;
+        if (m.role === 'target' && !plan?.backdoor) add(fresh(s, rng, id, [`${n(s, x)} is my target.`, `The one I want gone is ${n(s, x)}.`, `${n(s, x)} is going home if I have anything to say about it.`]) + ' ' + m.priv);
+        else add(m.priv);
+        if (m.hidden) add(fresh(s, rng, id, [`I told ${n(s, x)} it wasn't personal. It was.`, `Out there I said "strategic." In here? It's personal, and ${n(s, x)} knows why.`, `I'm not going to say the real reason to ${n(s, x)}'s face. Not this week.`]));
+      }
+      const friend = (extra.nominees || []).find(x => getRel(s, id, x).aff > 30 && motives[x]?.role !== 'target');
+      if (friend) add(`Putting ${n(s, friend)} up hurt. ${bond(s, id, friend).intimacy > 30 ? `${n(s, friend)} has told me things I'll never repeat to anyone, and I just put ${n(s, friend)} on the block.` : `I hope ${n(s, friend)} understands.`}`);
       break;
     }
     case 'nominated': {
@@ -233,6 +241,30 @@ export function diarySession(s, rng, id, moment, extra = {}) {
       add(friends.length ? fresh(s, rng, id, [`I'm counting on ${listNames(friends.slice(0, 3).map(x => n(s, x)))}. If they're with me, I'm staying.`, `${listNames(friends.slice(0, 3).map(x => n(s, x)))} looked me in the eye and said they've got me.`, `My votes are ${listNames(friends.slice(0, 3).map(x => n(s, x)))}. I need one more, and I'll find it.`]) : fresh(s, rng, id, [`I honestly don't know if I have a single vote locked.`, `Nobody will give me a straight answer. That's an answer.`]));
       if (other) add(getRel(s, id, other).aff > 30 ? `And if I go, I hope ${n(s, other)} wins this whole thing. I mean that.` : `If the house keeps ${n(s, other)} over me, they're making a huge mistake.`);
       break;
+    }
+    case 'comp': {
+      const { rank, total, winner, title } = extra;
+      const W = n(s, winner), won = winner === id;
+      const kind = /PoV/.test(title) ? 'Veto' : /HoH/.test(title) ? 'HOH' : 'competition';
+      const rel = won ? 0 : getRel(s, id, winner).aff;
+      const fears = !won && (believesTargeted(s, id, winner) > 0.4 || rel < -10);
+      if (won) add(fresh(s, rng, id, [`I won. I actually won the ${kind}. I don't think I've breathed since.`, `Winning that ${kind} was everything. Everybody saw what I can do.`, `I needed that win more than anybody in that backyard.`]));
+      else if (rank === total) add(fresh(s, rng, id, [`I came in dead last. Not my proudest moment.`, `Last place. I'm going to pretend that didn't happen.`, `I was the first one out, and I could feel everyone watching me walk off.`]));
+      else if (rank === 2) add(fresh(s, rng, id, [`Second place. I was THIS close.`, `I came in second to ${W}. Second is just the first loser.`, `${W} beat me by a hair, and I'm going to be thinking about that all night.`]));
+      else add(fresh(s, rng, id, [`I finished somewhere in the middle. Not great, not terrible.`, `I did okay. Okay doesn't win you anything in here.`, `I came in ${['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth', 'eleventh', 'twelfth', 'thirteenth'][rank] || rank + 'th'}, which means nothing except that somebody else has the power.`]));
+      if (!won) add(fears ? fresh(s, rng, id, [`And ${W} winning? That's bad for me. Really bad.`, `${W} has the power now, and I'm pretty sure my name is on ${W}'s list.`, `Of all the people who could've won, ${W} is the worst one for me.`]) : rel > 35 ? fresh(s, rng, id, [`At least ${W} won. ${W} is my person. I can breathe this week.`, `${W} winning is the next best thing to me winning.`, `I'm happy for ${W}. That's a win for me too.`]) : fresh(s, rng, id, [`${W} winning... I don't know what that means for me yet.`, `I have no idea where I stand with ${W}. Time to find out.`, `Now I have to go make friends with ${W}, fast.`]));
+      return { id, week: s.weekIndex, day: ws.day, moment, lines: out, compPage: extra.compPage };
+    }
+    case 'rankings': {
+      // Going through the house, person by person — from this houseguest's own relationships and knowledge.
+      const others = act.slice().sort((a, b) => (getRel(s, id, b).aff + bond(s, id, b).strategic) - (getRel(s, id, a).aff + bond(s, id, a).strategic));
+      for (const x of others) {
+        const k = classify(s, id, x).kind;
+        add(['rival', 'wounded'].includes(k) || getRel(s, id, x).aff < 0 || openConflicts(s).some(c => (c.a === id && c.b === x)) ? distrustSentence(s, rng, id, x) : bondSentence(s, rng, id, x));
+      }
+      const f2 = others[0], tgt = others[others.length - 1];
+      if (f2 && tgt && f2 !== tgt) add(fresh(s, rng, id, [`If I could pick my final two today, it's ${n(s, f2)}. And if I win the next HOH, ${n(s, tgt)} goes up.`, `${n(s, f2)} at the end with me. ${n(s, tgt)} out the door first.`, `Top of my list: ${n(s, f2)}. Bottom: ${n(s, tgt)}. That's honest.`]));
+      return { id, week: s.weekIndex, day: ws.day, moment, lines: out };
     }
     case 'journey': {
       const r = s.hg[id].record;
