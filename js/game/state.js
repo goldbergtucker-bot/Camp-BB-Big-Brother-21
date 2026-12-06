@@ -5,6 +5,8 @@ import { mindParams } from '../cast/traits.js';
 import { buildMatrix } from '../social/relationships.js';
 import { makeAlliance } from '../social/alliances.js';
 import { initPopularity } from '../analytics/popularity.js';
+import { seedBonds } from '../social/bonds.js';
+import { buildProfile } from '../social/profile.js';
 
 export const STATE_VERSION = 2;
 
@@ -63,12 +65,15 @@ export function newSeasonState({ setup, config, settings = {}, seed, name }) {
     oddsHistory: [],
     flirtCount: {},
     fast: false,
+    bonds: {}, conflicts: [], profiles: {}, disclosures: {}, novelty: {}, guiltQueue: [], recentLines: {}, episodeList: [],
   };
   for (const id of s.order) {
     s.hg[id] = { status: 'active', placement: null, evictedWeek: null, record: emptyRecord(), evictionVote: null, departureNote: null };
     s.memory[id] = newMemory(cast[id]);
   }
   s.rel = buildMatrix(castArr, setup.relationships || {}, rng);
+  seedBonds(s);
+  for (const h of castArr) s.profiles[h.id] = buildProfile(h);
   s.alliances = (setup.alliances || []).map((a, i) => makeAlliance({ ...a, id: a.id || 'al_pre_' + i, day: 1, preset: true }));
   initPopularity(s);
   s.rngState = rng.state;
@@ -82,6 +87,8 @@ export function newMemory(hg) {
 
 // Bring older saves up to the current shape.
 export function migrate(s) {
+  s.bonds ||= {}; s.conflicts ||= []; s.disclosures ||= {}; s.novelty ||= {}; s.guiltQueue ||= []; s.recentLines ||= {}; s.episodeList ||= [];
+  if (!s.profiles) { s.profiles = {}; for (const id of Object.keys(s.cast || {})) s.profiles[id] = buildProfile(s.cast[id]); }
   s.facts ||= []; s.feeds ||= []; s.socialDay ||= 0; s.episodes ||= {}; s.diaries ||= []; s.oddsHistory ||= []; s.flirtCount ||= {};
   for (const id of Object.keys(s.memory || {})) { const m = s.memory[id]; m.pitches ||= {}; m.campaign ||= {}; m.secretsToTell ||= []; }
   s.version = STATE_VERSION;
