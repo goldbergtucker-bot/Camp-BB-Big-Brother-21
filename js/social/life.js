@@ -11,6 +11,7 @@ import { bump } from '../analytics/popularity.js';
 import { activeIds, rankTargets } from '../game/minds.js';
 import { alliancesOf } from './alliances.js';
 import { myFamily } from './profile.js';
+import { seen, note, pairKey } from './ledger.js';
 
 const n = (s, id) => s.cast[id].nickname;
 const prof = (s, id) => s.profiles?.[id];
@@ -358,7 +359,10 @@ function choresFight(s, rng, ctx) {
 
 // ------------------------------------------------------------------ Emotional moments
 function homesick(s, rng, ctx) {
-  const a = rng.weighted(ctx.people, x => (has(s, x, 'emotional') ? 2 : 0.6) * novelty(s, 'homesick', [x], ctx.day) * (s.memory[x].mood < 0 ? 1.5 : 1));
+  const pool = ctx.people.filter(x => !seen(s, `home:${x}`, ctx.day, 7));
+  if (!pool.length) return null;
+  const a = rng.weighted(pool, x => (has(s, x, 'emotional') ? 2 : 0.6) * novelty(s, 'homesick', [x], ctx.day) * (s.memory[x].mood < 0 ? 1.5 : 1));
+  note(s, `home:${a}`, ctx.day);
   const famRaw = prof(s, a)?.family || 'my family';
   const fam = famRaw.replace(/\b(his|her|their)\b/g, 'my').replace(/\b(him|them)\b/g, 'me').replace(/^(a|an) /, 'my ').replace(/; (a|an) /g, '; my ');
   const b = rng.weighted(ctx.people.filter(x => x !== a), x => Math.max(0.1, 1 + bond(s, x, a).intimacy / 15 + getRel(s, x, a).aff / 30));
@@ -396,10 +400,11 @@ function friendshipMoment(s, rng, ctx) {
   for (const a of ctx.people) for (const b of ctx.people) if (a < b) {
     const x = bond(s, a, b), y = bond(s, b, a);
     const w = Math.min(x.fun + x.intimacy, y.fun + y.intimacy);
-    if (w > 70) pairs.push({ a, b, w });
+    if (w > 70 && !seen(s, `fr:${a}|${b}`, ctx.day, 4)) pairs.push({ a, b, w });
   }
   if (!pairs.length) return null;
   const { a, b } = rng.weighted(pairs, p => p.w * novelty(s, 'friendTalk', [p.a, p.b], ctx.day));
+  note(s, `fr:${a < b ? a + '|' + b : b + '|' + a}`, ctx.day);
   mark(s, 'friendTalk', [a, b], ctx.day);
   const kindA = classify(s, a, b).kind;
   const opposite = ctx.active.includes(a) && ctx.active.includes(b) && !alliancesOf(s, a).some(al => al.members.includes(b)) && alliancesOf(s, a).length && alliancesOf(s, b).length;
@@ -448,10 +453,11 @@ function romance(s, rng, ctx) {
   for (const a of pool) for (const b of pool) if (a !== b) {
     const r = bond(s, a, b).romance;
     const pull = r + (has(s, a, 'flirtatious') ? 15 : 0) + (getRel(s, a, b).aff > 30 ? 10 : 0) - (bond(s, a, b).betrayal);
-    if (pull > 18) cands.push({ a, b, pull });
+    if (pull > 18 && !seen(s, `rom:${pairKey(a, b)}`, ctx.day, 4)) cands.push({ a, b, pull });
   }
   if (!cands.length) return null;
   const { a, b } = rng.weighted(cands, c => c.pull * novelty(s, 'flirt', [c.a, c.b], ctx.day));
+  note(s, `rom:${pairKey(a, b)}`, ctx.day);
   mark(s, 'flirt', [a, b], ctx.day);
   const back = bond(s, b, a).romance + (has(s, b, 'flirtatious') ? 15 : 0) + getRel(s, b, a).aff / 3 + rng.normal(0, 10);
   const lines = [A(`${n(s, a)} and ${n(s, b)} are ${rng.pick(['sharing a lounger by the pool', 'doing dishes side by side', 'lying on the hammock', 'sitting on the HOH stairs'])}.`), L(s, rng, a, rng.pick([`I saved you the good spoon. Don't make it weird.`, `You've been on my mind more than the game, which is a problem.`, `Is it just me or do you always end up next to me?`]))];
