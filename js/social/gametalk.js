@@ -9,6 +9,7 @@ import { addFact, learn, knows, setTargetFact, believesTargeted, factText, factF
 import { bondEvent, bond, classify } from './bonds.js';
 import { phrase } from '../narrative/phrases.js';
 import { raiseConflict } from './conflicts.js';
+import { seen, note, pairKey } from './ledger.js';
 import { say } from '../narrative/voice.js';
 
 const n = (s, id) => s.cast[id].nickname;
@@ -45,6 +46,7 @@ GAMETALK.strategy = (s, ctx, rng) => {
   const shapes = { target: 3, compare: 2, loyalty: 1.2, votes: ctx.phase === 'campaign' ? 3 : 0, hoh: ctx.phase === 'preNoms' && ctx.hoh && ctx.hoh !== a && ctx.hoh !== b ? 2.5 : 0 };
   const shape = rng.weighted(Object.keys(shapes), k => shapes[k]);
   const where = rng.pick(PRIVATE);
+  if (shape !== 'target' && shape !== 'compare') { if (seen(s, `${shape}:${pairKey(a, b)}`, ctx.day, 3)) return SHAPES.target(s, ctx, rng, a, b, where); note(s, `${shape}:${pairKey(a, b)}`, ctx.day); }
   const out = (SHAPES[shape] || SHAPES.target)(s, ctx, rng, a, b, where);
   return out || SHAPES.target(s, ctx, rng, a, b, where);
 };
@@ -53,7 +55,10 @@ const SHAPES = {
   target(s, ctx, rng, a, b, where) {
     const others = ctx.active.filter(x => x !== a && x !== b && x !== ctx.hoh);
     if (!others.length) return null;
-    const T = rankTargets(s, rng, a, others)[0].id;
+    // A pair only goes over the same target again after a few days, or never if nothing changed.
+    const T = rankTargets(s, rng, a, others).map(x => x.id).find(x => !seen(s, `tgt:${pairKey(a, b)}:${x}`, ctx.day, 5));
+    if (!T) return null;
+    note(s, `tgt:${pairKey(a, b)}:${T}`, ctx.day);
     setTargetFact(s, a, T);
     const opener = rng.pick([`Okay, I need to know who you're thinking.`, `Can I be honest with you about something?`, `I think we need to start talking about ${n(s, T)}.`, `Who's your number one right now? Be real.`, `I've been up all night thinking about this.`, `Don't freak out, but I've made a decision.`]);
     const lines = [A(`${n(s, a)} and ${n(s, b)} slip into ${where}.`), L(s, rng, a, opener), L(s, rng, a, `It's ${n(s, T)}. ${cap(reasonLine(s, rng, a, T))}.`, { mood: 'whisper' })];
@@ -147,9 +152,11 @@ const SHAPES = {
 GAMETALK.hohPitch = (s, ctx, rng) => {
   if (!ctx.hoh || !['preNoms', 'preVeto'].includes(ctx.phase) || s.hg[ctx.hoh].status !== 'active') return null;
   const H = ctx.hoh;
-  const vis = ctx.active.filter(x => x !== H);
+  const vis = ctx.active.filter(x => x !== H && !seen(s, `pitch:${x}:${H}`, ctx.day, 3));
+  if (!vis.length) return null;
   const v = rng.weighted(vis, x => 0.3 + Math.max(0, getRel(s, H, x).trust) / 30 + s.cast[x].social.strategic / 60);
   if (!v) return null;
+  note(s, `pitch:${v}:${H}`, ctx.day);
   const trust = getRel(s, H, v).trust;
   const intel = s.facts.find(f => !f.retired && knows(f, v) && !knows(f, H) && (f.kind === 'targetOf' || f.kind === 'hohPlan') && f.target === H);
   const nervous = ctx.phase === 'preNoms' && getRel(s, H, v).aff < 15;
@@ -200,8 +207,10 @@ GAMETALK.gossip = (s, ctx, rng) => {
   if (act.length < 4) return null;
   const a = rng.weighted(act, id => 0.5 + s.cast[id].social.social / 40 + (s.cast[id].traits.includes('deceptive') ? 1 : 0));
   const b = rng.weighted(act.filter(x => x !== a), x => Math.max(0.2, getRel(s, a, x).trust / 30));
-  const c = rng.weighted(act.filter(x => x !== a && x !== b), x => Math.max(0.2, 1 - getRel(s, a, x).aff / 60));
-  if (!b || !c) return null;
+  const cs = act.filter(x => x !== a && x !== b && !seen(s, `gos:${a}:${x}`, ctx.day, 4));
+  if (!b || !cs.length || seen(s, `gos:${pairKey(a, b)}`, ctx.day, 2)) return null;
+  const c = rng.weighted(cs, x => Math.max(0.2, 1 - getRel(s, a, x).aff / 60));
+  note(s, `gos:${a}:${c}`, ctx.day); note(s, `gos:${pairKey(a, b)}`, ctx.day);
   const where = rng.pick(PRIVATE);
   const lines = [A(`${n(s, a)} and ${n(s, b)} are whispering in ${where}.`)];
   const dmg = s.facts.find(f => !f.retired && f.holder === c && knows(f, a) && !knows(f, b) && ['targetOf', 'hohPlan', 'power', 'promise'].includes(f.kind));
@@ -232,7 +241,7 @@ GAMETALK.gossip = (s, ctx, rng) => {
 
 GAMETALK.allianceMeeting = (s, ctx, rng) => {
   // An alliance meets at most once every two days, so meetings don't repeat themselves.
-  const als = s.alliances.filter(a => a.active && a.members.filter(m => s.hg[m]?.status === 'active').length >= 3 && !(a.lastMeet >= ctx.day - 1));
+  const als = s.alliances.filter(a => a.active && a.members.filter(m => s.hg[m]?.status === 'active').length >= 3 && !(a.lastMeet >= ctx.day - 3));
   if (!als.length) return null;
   const al = rng.pick(als);
   al.lastMeet = ctx.day;
@@ -271,7 +280,10 @@ GAMETALK.campaign = (s, ctx, rng) => {
   const voters = ctx.active.filter(x => x !== ctx.hoh && !noms.includes(x));
   if (!noms.length || !voters.length) return null;
   const N = rng.pick(noms);
-  const V = rng.weighted(voters, x => 1 + Math.max(0, getRel(s, N, x).aff) / 30 + (s.memory[x].campaign[N] ? 0 : 1.5));
+  const fresh = voters.filter(x => !seen(s, `camp:${N}:${x}`, ctx.day, 2));
+  if (!fresh.length) return null;
+  const V = rng.weighted(fresh, x => 1 + Math.max(0, getRel(s, N, x).aff) / 30 + (s.memory[x].campaign[N] ? 0 : 1.5));
+  note(s, `camp:${N}:${V}`, ctx.day);
   const other = noms.find(x => x !== N);
   const where = rng.pick(PRIVATE);
   const strength = (s.cast[N].social.social + s.cast[N].social.likability) / 200;
