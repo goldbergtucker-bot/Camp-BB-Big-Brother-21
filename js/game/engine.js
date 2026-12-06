@@ -11,11 +11,13 @@ import { alliancesOf, removeMember, shakeLoyalty } from '../social/alliances.js'
 import { weeklyDrift, formAlliances, moodHit, initialBonds } from '../social/drift.js';
 import { bump, snapshotPopularity } from '../analytics/popularity.js';
 import { simulateThrough, allianceUpkeep } from '../social/scenes.js';
+import { raiseConflict, noteInfluence, conflictBetween } from '../social/conflicts.js';
+import { bondUpkeep, bondEvent, bond } from '../social/bonds.js';
 import { addFact, learn } from '../social/knowledge.js';
 import { computeOdds } from '../analytics/odds.js';
 import { recordDiary } from '../narrative/diary.js';
 import { believesTargeted } from '../social/knowledge.js';
-import { buildWeekEpisodes } from '../narrative/episodes.js';
+import { refreshEpisodes } from '../narrative/episodes.js';
 import { TWIST_STEPS, afterNominations, afterVetoDraw, beforeVetoCeremony, expirePowersFor, weekStartPowers } from '../twists/bb21.js';
 
 const nick = (s, id) => s.cast[id].nickname;
@@ -47,6 +49,7 @@ export function proceed(s, input) {
     s.pending = null;
     s.queue.shift();
     if (!s.queue.length && s.weekIndex >= s.config.weeks.length) s.finished = true;
+    if (!s.fast) refreshEpisodes(s);
     return { pages: s.pages.slice(before) };
   } finally {
     s.rngState = rng.state;
@@ -58,7 +61,6 @@ function startWeek(s, rng) {
   s.weekIndex++;
   const cfg = weekCfg(s);
   if (prev) s.weeks.push(prev);
-  if (prev && !s.fast) buildWeekEpisodes(s, s.weekIndex - 1);
   s.weekState = {
     week: s.weekIndex, label: cfg.label, day: cfg.startDay, outgoingHoh: prev?.hoh || null,
     hoh: null, nominees: [], nominatedBy: {}, immune: [], haveNots: [], vetoPlayers: [], vetoHolder: null,
@@ -77,7 +79,7 @@ function startWeek(s, rng) {
       // Headless forecasts (odds) skip the Live Feeds and use the lightweight social model.
       if (s.weekIndex > 1) weeklyDrift(s, rng);
       formAlliances(s, rng, cfg.startDay);
-    } else if (s.weekIndex > 1) { weeklyDrift(s, rng, { decayOnly: true }); allianceUpkeep(s, cfg.startDay); }
+    } else if (s.weekIndex > 1) { weeklyDrift(s, rng, { decayOnly: true }); allianceUpkeep(s, cfg.startDay); bondUpkeep(s); }
   }
   weekStartPowers(s);
 }
@@ -275,7 +277,12 @@ const HANDLERS = {
         fact(s, 'nominated', repl);
         if (chooserRole !== 'prankster') {
           addGrudge(s, repl, chooser, 45, 'named them as the replacement nominee', ws.day);
-          adjust(s, repl, chooser, -22, -28);
+          adjust(s, repl, chooser, -12, -15);
+          if (!s.fast) {
+            if (conflictBetween(s, chooser, repl)) noteInfluence(s, chooser, repl, s.weekIndex, `${nick(s, chooser)} named ${nick(s, repl)} as the replacement`);
+            raiseConflict(s, repl, chooser, 'replacement', ws.day, { severity: 35 });
+            if (getRel(s, chooser, repl).aff > 35) s.guiltQueue.push({ who: chooser, victim: repl, what: 'replacement', day: ws.day });
+          }
         }
         moodHit(s, repl, -40);
         bump(s, repl, 1.5, 'Blindsided as the replacement nominee');
@@ -376,7 +383,6 @@ const HANDLERS = {
     addPage(s, 'afh', "America's Favorite", { winner: ranked[0], top: ranked.slice(0, 5).map(id => ({ id, score: Math.round(s.popularity[id]) })) });
   },
   placements(s) {
-    if (!s.fast) buildWeekEpisodes(s, s.weekIndex, true);
     const rows = s.order.slice().sort((a, b) => s.hg[a].placement - s.hg[b].placement).map(id => ({
       id, placement: s.hg[id].placement, note: s.hg[id].evictionVote, juryVotes: s.result?.tally?.[id],
     }));
@@ -415,6 +421,13 @@ function applyNominationConsequences(s, rng, noms, by, why) {
     moodHit(s, n, -35);
     bump(s, n, so.likability > 55 ? 1.5 : 0.4, 'Nominated for eviction');
     for (const al of alliancesOf(s, n)) if (al.members.includes(by)) shakeLoyalty(s, al, n, -25, s.weekState.day, `${nick(s, by)} nominated ${nick(s, n)}`);
+    if (!s.fast) {
+      const close = getRel(s, n, by).aff > 20 || bond(s, n, by).strategic > 25 || alliancesOf(s, n).some(al => al.members.includes(by));
+      if (conflictBetween(s, by, n)) noteInfluence(s, by, n, s.weekIndex, `${nick(s, by)} nominated ${nick(s, n)}`);
+      if (close) raiseConflict(s, n, by, why === 'nominated them' ? 'nomination' : 'replacement', s.weekState.day, { severity: 30 });
+      else bondEvent(s, n, by, { betrayal: 6 }, s.weekState.day, `${nick(s, by)} nominated ${nick(s, n)}`, false);
+      if (getRel(s, by, n).aff > 35 || bond(s, by, n).intimacy > 30) s.guiltQueue.push({ who: by, victim: n, what: 'nominated', day: s.weekState.day });
+    }
   }
 }
 
@@ -448,6 +461,10 @@ export function evict(s, rng, id, mode) {
     adjust(s, id, v, betrayal ? -30 : -8, betrayal ? -35 : -10);
     if (betrayal) bump(s, v, -1.2, 'Voted out a close ally');
   }
+  if (!s.fast) for (const [v, target] of Object.entries(ws.votes || {})) {
+    if (target === id && (getRel(s, v, id).aff > 40 || bond(s, v, id).intimacy > 35)) s.guiltQueue.push({ who: v, victim: id, what: 'voted to evict', day: ws.day });
+    if (target === id && conflictBetween(s, v, id)) noteInfluence(s, v, id, s.weekIndex, `${nick(s, v)} voted to evict ${nick(s, id)}`);
+  }
   // Secret ballots: each voter knows their own vote. Broken vote promises hurt (the evictee learns on jury).
   for (const [v, target] of Object.entries(ws.votes || {})) {
     const vf = addFact(s, { kind: 'vote', holder: v, target, week: s.weekIndex }); learn(s, vf, v, 'self');
@@ -462,7 +479,8 @@ export function evict(s, rng, id, mode) {
     s.hg[n].record.survivedBlock++;
     for (const [v, target] of Object.entries(ws.votes || {})) {
       if (target === n && rng.chance(0.35 + s.cast[n].social.strategic / 250)) {
-        addGrudge(s, n, v, 18, 'voted to evict them', ws.day); adjust(s, n, v, -12, -15);
+        addGrudge(s, n, v, 18, 'voted to evict them', ws.day); adjust(s, n, v, -8, -10);
+        if (!s.fast && (getRel(s, n, v).aff > 20 || bond(s, n, v).strategic > 25)) raiseConflict(s, n, v, 'vote', ws.day, { severity: 28 });
       }
     }
     moodHit(s, n, 25);
