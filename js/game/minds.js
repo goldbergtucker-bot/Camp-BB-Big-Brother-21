@@ -7,6 +7,7 @@ import { allianceBond } from '../social/alliances.js';
 import { believesTargeted } from '../social/knowledge.js';
 import { bondProtect } from '../social/bonds.js';
 import { conflictWeight } from '../social/conflicts.js';
+import { choosePawn } from './motives.js';
 
 export const activeIds = (s) => Object.keys(s.hg).filter(id => s.hg[id].status === 'active');
 const P = (s, id) => s.memory[id].params;
@@ -98,7 +99,12 @@ export function chooseNominees(s, rng, hoh, eligible, count) {
     plan = { target: top.id, backdoor: true, reason: reasonFor(s, hoh, top.id) };
   } else {
     noms = ranked.slice(0, count).map(x => x.id);
-    plan = { target: noms[0], backdoor: false, reason: reasonFor(s, hoh, noms[0]) };
+    // Most HOHs pair their target with a pawn: someone they trust who the house will keep.
+    if (count === 2 && rng.chance(0.25 + s.cast[hoh].social.strategic / 200)) {
+      const pawn = choosePawn(s, rng, hoh, ranked, noms[0]);
+      if (pawn) { noms = [noms[0], pawn]; plan = { target: noms[0], backdoor: false, pawn, reason: reasonFor(s, hoh, noms[0]) }; }
+    }
+    plan ||= { target: noms[0], backdoor: false, reason: reasonFor(s, hoh, noms[0]) };
   }
   return { noms, plan };
 }
