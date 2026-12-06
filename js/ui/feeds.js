@@ -70,7 +70,7 @@ export function episodesScreen(app) {
     if (g.k === 'dr') {
       const d = typeof g.ref === 'number' ? s.diaries[g.ref] : null;
       const lines = d?.aiLines || g.lines;
-      return `<div class="dr"><div class="drlabel">${g.intro ? 'MEET THE HOUSEGUEST' : 'DIARY ROOM'}</div>${pic(s, g.id)} <b>${e(s.cast[g.id].name)}</b>${lines.map(t => `<p>"${e(t)}"</p>`).join('')}</div>`;
+      return `<div class="dr"><div class="drlabel">${g.intro ? 'MEET THE HOUSEGUEST' : g.archive ? 'DIARY ROOM · ' + e(g.archive.toUpperCase()) : g.deliberation ? 'DIARY ROOM · THE DELIBERATION' : 'DIARY ROOM'}</div>${pic(s, g.id)} <b>${e(s.cast[g.id].name)}</b>${lines.map(t => `<p>"${e(t)}"</p>`).join('')}</div>`;
     }
     if (g.k === 'event') return `<div class="evt"><div class="evtitle">${e(g.title)}</div>${g.text ? `<p>${e(g.text)}</p>` : ''}${(g.paras || []).map(p => `<p>${e(p)}</p>`).join('')}${g.lines ? linesHtml(s, g.lines) : ''}</div>`;
     if (g.k === 'scene') {
