@@ -52,13 +52,19 @@ const isAction = (l) => !l.sp;
 // Only everyday-life entries can be thrown away and replaced: game conversations and conflict
 // beats have already changed what people know and feel, so those are kept varied at the source
 // (fresh phrase choice, larger variant pools) instead of being discarded after the fact.
-const REPLACEABLE = new Set(['activity', 'group', 'solo', 'chat', 'cooking', 'workout', 'hangout', 'joke', 'smalltalk', 'storytelling']);
+const REPLACEABLE = new Set(['activity', 'group', 'solo', 'chat', 'cooking', 'workout', 'hangout', 'joke', 'smalltalk', 'storytelling', 'chores']);
 export function repetitive(s, e, day) {
   const m = mem(s);
+  if (e.type === 'update' && e.kind === 'event') return null;
+  // Game talk, conflict beats and emotional scenes have already changed the game when they are
+  // generated (a promise made, a fact learned, a grudge formed). Throwing one away afterwards
+  // would leave an event nobody saw, so they are kept fresh BEFORE generation instead: the story
+  // ledger (js/social/ledger.js) refuses to re-run a situation — same pair, same target, same
+  // pitch — until something new is on the table. Only everyday-life scenes are re-rolled here.
   if (!REPLACEABLE.has(e.type) && !(e.type === 'update' && e.kind === 'routine')) return null;
   const sum = tpl(s, e.summary);
   const lastSum = m.sums[sum];
-  if (lastSum !== undefined && day - lastSum < 3) return 'summary repeats Day ' + lastSum;
+  if (lastSum !== undefined && day - lastSum < 6) return 'summary repeats Day ' + lastSum;
   const spoken = (e.lines || []).filter(l => !isAction(l) && String(l.t).split(/\s+/).length >= 5);
   let stale = 0;
   for (const l of spoken) { const d = m.lines[tpl(s, l.t)]; if (d !== undefined && day - d < 7) stale++; }
