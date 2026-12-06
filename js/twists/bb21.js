@@ -7,6 +7,7 @@ import { adjust, addGrudge, getRel } from '../social/relationships.js';
 import { moodHit } from '../social/drift.js';
 import { bump, americaPick } from '../analytics/popularity.js';
 import { clamp } from '../core/util.js';
+import { addFact, learn } from '../social/knowledge.js';
 
 const WAIT = Symbol.for('campbb.wait');
 const active = M.activeIds;
@@ -71,12 +72,22 @@ export const TWIST_STEPS = {
     addPage(s, 'campDirector', 'Camp Director', { volunteers, votes, tally, director, tiebreak: top.length > 1, rules: POWER_TEXT.campDirector });
   },
 
-  banishment(s, rng, arg, input, h) {
+  // Premiere Part 1 ends here: the Camp Director picks four campers to banish.
+  banishSelect(s, rng) {
     const director = s.powers.find(p => p.type === 'campDirector').holder;
     const eligible = active(s).filter(id => id !== director);
     const vols = s.pages.find(p => p.type === 'campDirector')?.data.volunteers || [];
     const banished = M.chooseBanished(s, rng, director, eligible, s.config.powers.campDirector.banishCount, vols.filter(v => v !== director));
     for (const b of banished) { addGrudge(s, b, director, 40, 'banished them on Day 1', 1); adjust(s, b, director, -25, -30); moodHit(s, b, -40); }
+    s.banished = banished.slice();
+    const reasons = Object.fromEntries(banished.map(b => [b, vols.includes(b) ? 'ran against them for Camp Director' : M.reasonFor(s, director, b)]));
+    addPage(s, 'banishSelect', 'Banishment', { director, banished, reasons, comp: s.config.weeks[0].comps.banishment });
+  },
+
+  // Premiere Part 2: the four banished campers race back; the last one out of the woods leaves the house.
+  hitTheRoad(s, rng, arg, input, h) {
+    const director = s.powers.find(p => p.type === 'campDirector').holder;
+    const banished = s.banished || [];
     const res = h.runComp(s, rng, s.config.weeks[0].comps.banishment, banished);
     const loser = res.ranking[res.ranking.length - 1];
     s.hg[loser].status = 'comeback';
@@ -119,6 +130,7 @@ export const TWIST_STEPS = {
     const res = h.runComp(s, rng, compId, players);
     const p = grantPower(s, cat, res.winner);
     maybeConfide(s, rng, p);
+    if (s.facts) { const f = addFact(s, { kind: 'power', holder: res.winner, power: cat }); for (const k of p.knownBy) learn(s, f, k, k === res.winner ? 'self' : res.winner); }
     s.hg[res.winner].record.whack.push({ week: s.weekIndex, power: cat });
     moodHit(s, res.winner, 20);
     addPage(s, 'whacktivity', 'Whacktivity', { cat, comp: compId, result: res, players, gone, winner: res.winner, knownBy: p.knownBy.slice(), rules: POWER_TEXT[cat] });
