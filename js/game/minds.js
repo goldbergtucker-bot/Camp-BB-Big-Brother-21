@@ -74,7 +74,13 @@ export function reasonFor(s, v, t) {
   if (th.comp > 0.55) return `sees ${s.cast[t].nickname} as a competition threat`;
   if (th.social > 0.55) return `sees ${s.cast[t].nickname} as a social threat with too many allies`;
   if (r.trust < 25) return `doesn't trust ${s.cast[t].nickname}`;
-  return `has no real bond with ${s.cast[t].nickname}`;
+  const T = s.cast[t].nickname;
+  const act = activeIds(s);
+  const link = act.find(x => x !== v && x !== t && getRel(s, t, x).aff > 45 && (getRel(s, v, x).trust < 35 || (s.memory[v].grudges[x] || 0) > 20));
+  if (link) return `worries ${T} is too tight with ${s.cast[link].nickname}`;
+  if (th.total > 0.45) return `thinks ${T} is quietly playing a great game`;
+  if (r.aff < 10) return `has barely had a real conversation with ${T}`;
+  return `thinks nobody would fight to keep ${T}`;
 }
 
 // HOH nominations (count = how many the HOH names; 1 in Prank Week).
