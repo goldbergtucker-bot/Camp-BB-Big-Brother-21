@@ -4,7 +4,7 @@ import { clamp } from '../core/util.js';
 export const TRAITS = [
   'confident', 'shy', 'outgoing', 'competitive', 'manipulative', 'loyal', 'confrontational', 'strategic',
   'emotional', 'paranoid', 'friendly', 'introverted', 'charismatic', 'vindictive', 'trustworthy', 'deceptive',
-  'funny', 'flirtatious', 'lazy', 'superfan',
+  'funny', 'flirtatious', 'lazy', 'superfan', 'sarcastic', 'awkward', 'passive-aggressive', 'playful',
 ];
 
 // Keyword hints used to suggest traits from a free-text description.
@@ -29,6 +29,10 @@ const HINTS = {
   flirtatious: ['flirt', 'showmance', 'romantic', 'player', 'ladies man', 'lady killer'],
   lazy: ['lazy', 'laid back', 'laid-back', 'floater', 'sleeps all day', 'chill'],
   superfan: ['superfan', 'super fan', 'big brother fan', 'watched every season'],
+  sarcastic: ['sarcastic', 'sarcasm', 'dry humor', 'deadpan', 'snarky'],
+  awkward: ['awkward', 'nerdy', 'socially awkward', 'dork'],
+  'passive-aggressive': ['passive aggressive', 'passive-aggressive', 'shady comments', 'backhanded'],
+  playful: ['playful', 'goofball', 'silly', 'kid at heart', 'bubbly'],
 };
 
 export function suggestTraits(description) {
