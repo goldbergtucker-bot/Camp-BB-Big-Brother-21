@@ -151,6 +151,10 @@ export function freshenEntry(s, rng, e, day, isStale) {
   const names = Object.values(s.cast).map(c => c.nickname).filter(Boolean).sort((a, b) => b.length - a.length);
   for (const l of e.lines || []) {
     if (!l.t || !isStale(l.t)) continue;
+    // Only stage directions and short stock reactions are re-worded. A substantive line that
+    // repeats is a sign the conversation itself repeats — that is handled by the story ledger and
+    // the repetition check, not hidden behind new phrasing.
+    if (l.sp && String(l.t).split(/\s+/).length >= 9) continue;
     const t = tpl(s, l.t);
     // match anywhere: the voice layer may have added an opener or a closer to the stock line
     if (e.type === 'update' && !RULES.some(r => (r.loose ||= new RegExp(r.re.source.replace(/^\^/, '').replace(/\$$/, ''))).test(t))) { l.stale = true; continue; }
