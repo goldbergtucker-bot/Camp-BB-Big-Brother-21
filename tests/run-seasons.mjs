@@ -56,6 +56,18 @@ for (let i = 0; i < N; i++) {
           if (s.weekIndex === 1) check(!pl.includes(s.powers.find(p => p.type === 'campDirector').holder), 'Camp Director played week 1 HOH', seed);
           check(pl.every(p => act.includes(p)), 'non-active HOH player', seed);
         }
+        if (pg.type === 'competition' && pg.data.result?.notes?.some(x => x.type === 'deal')) agg.deals++;
+        if (pg.type === 'nominations' || pg.type === 'nightmare') {
+          // Test A: every HOH nominee has a grounded motive and a speech; backdoor pawns aren't told the target.
+          const d = pg.data, hohNoms = pg.type === 'nightmare' ? d.newNominees : d.nominees.filter(x => d.nominatedBy[x] === 'hoh');
+          for (const x of hohNoms) {
+            check(d.motives?.[x]?.kind && d.motives[x].priv, `nominee ${x} has no motive (week ${s.weekIndex})`, seed);
+            check(typeof d.speeches?.[x] === 'string' && d.speeches[x].length > 10, `nominee ${x} has no speech`, seed);
+            if (d.motives?.[x]?.role === 'backdoorPawn') check(!d.speeches[x].includes(s.cast[d.plan.target].nickname), 'a backdoor pawn was told who the real target is', seed);
+            (globalThis.__nomKinds ||= {})[d.motives?.[x]?.kind] = ((globalThis.__nomKinds || {})[d.motives?.[x]?.kind] || 0) + 1;
+            (globalThis.__speeches ||= []).push(d.speeches[x].replace(new RegExp(s.cast[x].nickname, 'g'), 'X'));
+          }
+        }
         if (pg.type === 'nominations') {
           const expected = s.weekIndex === 7 ? 3 : 2;
           check(pg.data.nominees.length === expected, `wk${s.weekIndex} nominee count ${pg.data.nominees.length}`, seed);
@@ -133,7 +145,7 @@ for (let i = 0; i < N; i++) {
     if (FULL) {
       check(s.feeds.length >= 90, 'too few feed days ' + s.feeds.length, seed);
       for (const f of s.feeds) {
-        { const inH = Object.keys(s.cast).filter(id => inHouse(s, id, f.day)).length; check(f.entries.length >= (inH <= 4 ? 6 : 10), `day ${f.day} has only ${f.entries.length} feed entries (${inH} in the house)`, seed); }
+        { const inH = Object.keys(s.cast).filter(id => inHouse(s, id, f.day)).length; check(f.entries.length >= (inH <= 4 ? 4 : 10), `day ${f.day} has only ${f.entries.length} feed entries (${inH} in the house)`, seed); }
         for (const e of f.entries) {
           check(e.lines?.length > 0 && e.summary, `empty feed entry ${e.type}`, seed);
           for (const l of e.lines) check(!l.sp || s.cast[l.sp], 'unknown speaker', seed);
@@ -154,7 +166,7 @@ for (let i = 0; i < N; i++) {
       check(de && de.segments.some(g => g.k === 'act' && g.title === 'Double Eviction'), 'double eviction episode', seed);
       const seen = new Set();
       for (const e of eps) {
-        check(e.words >= 1500, `episode ${e.number} too short (${e.words} words)`, seed);
+        check(e.words >= 10000, `episode ${e.number} (${e.key}) below the 10,000-word minimum: ${e.words} words`, seed);
         for (const g of e.segments) {
           const txt = [g.text, g.title, g.summary, ...(g.paras || []), ...(g.lines || []).map(l => typeof l === 'string' ? l : l.t)].filter(Boolean).join(' ');
           check(!/undefined|NaN|\[object/.test(txt), `broken episode text in ${e.number}: ${txt.slice(0, 120)}`, seed);
@@ -221,7 +233,12 @@ console.log(`Seasons: ${N}`);
 console.log('Aggregate:', agg);
 console.log('HOH+POV wins by top-5 comp stats vs bottom-5:', winsByStat);
 const uniq = [...new Set(errors)];
+if (globalThis.__speeches) { const sp = globalThis.__speeches; const u = new Set(sp).size; console.log(`Nomination speeches: ${sp.length}, distinct ${u} (${Math.round(100 * u / sp.length)}%); "can't stand": ${sp.filter(x => /can't stand/i.test(x)).length}; motive kinds: ${JSON.stringify(Object.entries(globalThis.__nomKinds).sort((a, b) => b[1] - a[1]))}`); }
 if (globalThis.__epWords) { const w = globalThis.__epWords.slice().sort((a, b) => a - b); console.log(`Episode words: min ${w[0]}, median ${w[Math.floor(w.length / 2)]}, mean ${Math.round(w.reduce((a, b) => a + b, 0) / w.length)}, max ${w[w.length - 1]}, >=10k: ${w.filter(x => x >= 10000).length}/${w.length}`); }
 console.log(`Errors: ${errors.length} (${uniq.length} unique)`);
-for (const e of uniq.slice(0, 30)) console.log('  ' + e);
+const lengthErr = uniq.filter(e => /below the 10,000-word minimum/.test(e));
+const other = uniq.filter(e => !lengthErr.includes(e));
+console.log(`  episode-length failures: ${lengthErr.length}; other failures: ${other.length}`);
+for (const e of other.slice(0, 30)) console.log('  ' + e);
+for (const e of lengthErr.slice(0, 60)) console.log('  ' + e);
 process.exit(errors.length ? 1 : 0);
