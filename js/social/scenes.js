@@ -16,6 +16,10 @@ import { conflictDay, raiseConflict } from './conflicts.js';
 import { bondEvent } from './bonds.js';
 import { diarySession } from '../narrative/diary.js';
 import { tickerDay } from './ticker.js';
+import { validateFeedEntry, validateDiary, inHouse } from '../game/continuity.js';
+import { freshRng, repetitive, remember, noteRejected, pruneMemory, staleLine } from './feedmemory.js';
+import { freshenEntry } from './variety.js';
+import { openConflicts } from './conflicts.js';
 
 const n = (s, id) => s.cast[id].nickname;
 const mutual = (s, a, b) => Math.min(getRel(s, a, b).aff, getRel(s, b, a).aff);
@@ -23,7 +27,10 @@ const has = (s, id, t) => s.cast[id].traits.includes(t);
 const mood = (s, id, d) => { const m = s.memory[id]; if (m) m.mood = clamp(m.mood + d, -100, 100); };
 // Camp Comeback members live in the house — but only once the twist is revealed at the first live
 // eviction. Until then, the Night 1 loser is sequestered and out of sight.
-const socialPool = (s) => { const revealed = s.pages.some(p => p.type === 'eviction'); return Object.keys(s.hg).filter(id => s.hg[id].status === 'active' || (revealed && s.hg[id].status === 'comeback')); };
+// Who can appear in today's scenes comes from the continuity record (js/game/continuity.js), not
+// from the cast list: active houseguests, plus Camp Comeback members only while they are living in
+// the house under BB21 rules (after the reveal, until the Camp Comeback competition).
+const socialPool = (s, day) => Object.keys(s.hg).filter(id => (s.hg[id].status === 'active' || s.hg[id].status === 'comeback') && inHouse(s, id, day));
 
 const ROOMS = ['the kitchen', 'the backyard couches', 'the hammock', 'the pool', 'the Lakeside bedroom', 'the Canoe bedroom', 'the Campfire room', 'the lounge', 'the gym', 'the pool table', 'the bathroom', 'the storage room', 'the backyard swing'];
 const PRIVATE = ['the storage room', 'the Canoe bedroom', 'the hammock', 'the Lakeside bedroom', 'the backyard swing', 'the bathroom', 'the HOH room'];
@@ -72,7 +79,7 @@ function context(s, day) {
     todays: s.pages.filter(p => p.day === day && p.week === s.weekIndex),
     todaysAll: s.pages.filter(p => p.day === day),
     yesterday: s.pages.filter(p => p.day === day - 1),
-    active: activeIds(s), people: socialPool(s),
+    active: activeIds(s).filter(id => inHouse(s, id, day)), people: socialPool(s, day),
   };
   ctx.lastEvicted = s.departures[s.departures.length - 1] || null;
   ctx.used = {};
@@ -812,27 +819,46 @@ function timeLabel(h) {
 
 const DAILY_CAP = { life: 26, allianceForm: 1, finalTwo: 1, twistTalk: 1, paranoia: 1, campaign: 5, strategy: 4, hohPitch: 3, gossip: 3, leak: 2, comebackLobby: 1, allianceMeeting: 2 };
 
-export function simulateDay(s, rng, day) {
+export function simulateDay(s, rng0, day) {
   const ctx = context(s, day);
   if (ctx.people.length < 2) return;
+  // Phrase choices avoid what anyone in the house has said recently.
+  const rng = freshRng(s, rng0, day);
   const entries = [];
-  const target = clamp(Math.round(rng.normal(22 + Math.min(8, ctx.todays.length * 1.5), 3.5)), 16, 38);
+  // Every entry passes through one gate: everyone in it must be in the house today, no unrevealed
+  // twist or unknown secret may be mentioned, and it may not repeat earlier feeds. Rejected
+  // entries never reach the feeds (the loop below generates replacements).
+  const accept = (e) => {
+    const bad = validateFeedEntry(s, e, day);
+    if (bad.length) { noteRejected(s, bad[0]); return false; }
+    // Lines the house has said recently are re-worded (same meaning, same people) before checking.
+    freshenEntry(s, rng, e, day, (x) => staleLine(s, x, day, 14));
+    const rep = repetitive(s, e, day);
+    if (rep) { noteRejected(s, rep); return false; }
+    remember(s, e, day);
+    entries.push(e);
+    return true;
+  };
+  // Busy days get more coverage: game events, open feuds and a live vote all add to the day.
+  const busy = ctx.todaysAll.length * 3 + openConflicts(s).filter(c => ctx.people.includes(c.a) && ctx.people.includes(c.b)).length * 1.5 + (ctx.phase === 'campaign' ? 4 : 0);
+  const target = clamp(Math.round(rng.normal(38 + Math.min(18, busy), 4)), 30, 64);
   // Reactions to today's game events come first in their slots.
   for (const r of reactions(s, ctx, rng)) {
     const slot = SLOTS.find(x => x.name === (r.slot || 'afternoon'));
-    r.hour = Math.max(rng.float(slot.from, slot.to), slot.name === 'afternoon' ? 13.2 : slot.from); entries.push(r);
+    r.hour = Math.max(rng.float(slot.from, slot.to), slot.name === 'afternoon' ? 13.2 : slot.from); accept(r);
   }
   // Ongoing conflict storylines develop first (venting, confrontations, fights, apologies...).
   for (const c of conflictDay(s, rng, ctx)) {
     const slot = c.beat === 'publicFight' ? rng.pick([SLOTS[2], SLOTS[3]]) : rng.weighted(SLOTS, x => x.share);
-    c.hour = rng.float(slot.from, slot.to); entries.push(c);
+    c.hour = rng.float(slot.from, slot.to); accept(c);
   }
   let guard = 0;
   const used = {}, pairsSeen = new Set();
-  while (entries.length < target && guard++ < target * 5) {
+  const cap = (k) => Math.round((DAILY_CAP[k] ?? 4) * (k === 'life' ? 1.9 : 1.4));
+  while (entries.length < target && guard++ < target * 8) {
     const slot = rng.weighted(SLOTS, x => x.share);
     const w = weightsFor(s, ctx, slot.name);
-    const keys = Object.keys(w).filter(k => w[k] > 0 && SCENES[k] && (used[k] || 0) < (DAILY_CAP[k] ?? 4));
+    const keys = Object.keys(w).filter(k => w[k] > 0 && SCENES[k] && (used[k] || 0) < cap(k));
     if (!keys.length) break;
     const type = rng.weighted(keys, k => w[k]);
     ctx.sad = ctx.people.filter(id => s.memory[id].mood < -30);
@@ -841,15 +867,15 @@ export function simulateDay(s, rng, day) {
     if (!e) continue;
     const key = (e.activity || e.type) + ':' + e.who.slice(0, 2).sort().join('|');
     if (pairsSeen.has(key)) continue;
+    e.hour = rng.float(slot.from, slot.to);
+    if (!accept(e)) continue;
     pairsSeen.add(key);
     used[type] = (used[type] || 0) + 1;
-    e.hour = rng.float(slot.from, slot.to);
-    entries.push(e);
   }
   // Feed highlights: feed cuts and returns around the day's game events, plus the running game
   // talk (vote counts, worries, promises, speculation) read off the real game state.
   const tk = tickerDay(s, rng, ctx);
-  entries.push(...tk.entries);
+  for (const e of tk.entries) accept(e);
   // Nothing on the feeds talks about an event before it has happened.
   if (tk.eventEnd !== null) {
     const GAME = new Set(['strategy', 'hohPitch', 'campaign', 'gossip', 'leak', 'paranoia', 'alliance', 'allianceForm', 'final2', 'conflict', 'reaction', 'voteTalk', 'aftermath', 'hohRoom', 'celebration', 'comeback', 'speculation', 'haveNot']);
@@ -864,15 +890,21 @@ export function simulateDay(s, rng, day) {
   entries.sort((a, b) => a.hour - b.hour);
   for (const e of entries) { e.time = timeLabel(e.hour); delete e.slot; }
   s.feeds.push({ day, week: s.weekIndex, label: s.weekState?.label, entries });
+  if (day % 7 === 0) pruneMemory(s, day);
   // Diary Room sessions recorded that day by the people at the center of its biggest moments,
-  // so episodes can air reactions that reflect only what was known on that day.
-  const big = entries.filter(e => (e.who || []).length >= 2 && e.who.slice(0, 2).every(x => s.hg[x]?.status === 'active')).sort((a, b) => b.drama - a.drama).slice(0, 4);
+  // so episodes can air reactions that reflect only what was known on that day. Each houseguest
+  // records at most one per day, about the moment that mattered most to them.
+  const big = entries.filter(e => !(e.type === 'update' && (e.kind === 'routine' || e.kind === 'event'))).filter(e => e.drama >= 0.8 && (e.who || []).length >= 1 && e.who.every(x => inHouse(s, x, day))).sort((a, b) => b.drama - a.drama)
+  .slice(0, 40);
+  const todayCount = {};
   for (const e of big) {
-    for (const [a, b] of [[e.who[0], e.who[1]], [e.who[1], e.who[0]]]) {
-      if (s.diaries.some(d => d.day === day && d.id === a)) continue;
+    const pairs = e.who.length >= 2 ? [[e.who[0], e.who[1]], [e.who[1], e.who[0]]] : [[e.who[0], null]];
+    for (const [a, b] of pairs) {
+      if (!a || s.hg[a]?.status !== 'active' || (todayCount[a] || 0) >= 3) continue;
+      todayCount[a] = (todayCount[a] || 0) + 1;
       const d = diarySession(s, rng, a, 'storyline', { about: b, today: e });
-      d.day = day; d.week = s.weekIndex; d.about = b;
-      if (d.lines.length) s.diaries.push(d);
+      d.day = day; d.week = s.weekIndex; d.about = b; d.pageIdx = s.pages.length; d.sceneHour = e.hour;
+      if (d.lines.length && !validateDiary(s, d).length) s.diaries.push(d);
     }
   }
 }
