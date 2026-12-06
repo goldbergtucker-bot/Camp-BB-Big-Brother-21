@@ -6,6 +6,8 @@ import { proceed } from './game/engine.js';
 import { renderPage, pageSubtitle } from './ui/pages.js';
 import * as UI from './ui/setup.js';
 import { statsScreen, profileScreen, seasonsScreen } from './ui/screens.js';
+import { editableProfile } from './social/profile.js';
+import { refreshEpisodes } from './narrative/episodes.js';
 import { feedsScreen, episodesScreen, popularityScreen, oddsScreen } from './ui/feeds.js';
 import { enhanceFeedDay, enhanceDiaries } from './narrative/ai.js';
 import * as DB from './storage/db.js';
@@ -50,7 +52,7 @@ async function restoreWorkspace() {
     if (!w) return;
     app.mode = w.mode; app.setup = w.setup || freshSetup(); app.view = w.view || app.view;
     app.changeStamp = w.changeStamp || 0; app.savedStamp = w.savedStamp || 0;
-    if (w.season) app.season = attachConfig(w.season, CONFIGS[w.season.configId] || BB21);
+    if (w.season) { app.season = attachConfig(w.season, CONFIGS[w.season.configId] || BB21); refreshEpisodes(app.season); }
     if (app.mode === 'game' && !app.season) app.mode = 'setup';
     if (app.view.kind === 'page' && app.season && app.view.idx >= app.season.pages.length) app.view.idx = app.season.pages.length - 1;
   } catch (err) { console.error('Restore failed', err); }
@@ -377,7 +379,7 @@ const actions = {
   async loadSeason(el) {
     const st = await DB.loadSeason(el.dataset.id);
     if (!st) { app.msg = 'Could not load that season.'; return; }
-    app.season = attachConfig(st, CONFIGS[st.configId] || BB21);
+    app.season = attachConfig(st, CONFIGS[st.configId] || BB21); refreshEpisodes(app.season);
     app.mode = 'game'; app.changeStamp++; app.savedStamp = app.changeStamp;
     app.view = { kind: 'page', idx: app.season.pages.length - 1 }; app.msg = `Loaded "${st.name}".`; touch();
   },
@@ -402,7 +404,7 @@ const actions = {
     try {
       const p = DB.parseImport(await f.text());
       if (p.kind !== 'season') throw new Error('That file is a cast, not a season — import it from the Cast screen.');
-      app.season = attachConfig(p.data, CONFIGS[p.data.configId] || BB21);
+      app.season = attachConfig(p.data, CONFIGS[p.data.configId] || BB21); refreshEpisodes(app.season);
       app.mode = 'game'; app.changeStamp++; app.view = { kind: 'page', idx: app.season.pages.length - 1 }; app.msg = 'Season imported.'; touch();
     } catch (err) { app.msg = 'Import failed: ' + err.message; }
   },
@@ -457,7 +459,9 @@ document.addEventListener('input', (ev) => {
       document.querySelectorAll(`[data-stat="${el.dataset.stat}"]`).forEach(o => { if (o !== el) o.value = v; });
     } else {
       const f = el.dataset.field;
-      if (f === 'voice.catchphrases') h.voice.catchphrases = el.value.split(';').map(x => x.trim()).filter(Boolean);
+      if (f === 'voice.style') { h.voice ||= {}; if (el.value) h.voice.style = el.value; else delete h.voice.style; }
+      else if (f.startsWith('profile.')) { h.profile ||= {}; const k = f.slice(8); if (k === 'stories') h.profile.stories = el.value.split('\n').map(x => x.trim()).filter(Boolean); else h.profile[k] = el.value.trim(); }
+      else if (f === 'voice.catchphrases') h.voice.catchphrases = el.value.split(';').map(x => x.trim()).filter(Boolean);
       else if (f.startsWith('voice.')) h.voice[f.slice(6)] = clamp(Number(el.value) || 0, 0, 100);
       else h[f] = el.value;
       if (f === 'name' && h.portraitIsPlaceholder) h.portrait = placeholderPortrait(h.name, app.setup.cast.indexOf(h));
@@ -480,6 +484,13 @@ document.addEventListener('change', async (ev) => {
   if (el.dataset.trait) {
     const h = findHG(app.view.editing);
     h.traits = el.checked ? [...new Set([...h.traits, el.dataset.trait])] : h.traits.filter(t => t !== el.dataset.trait);
+    touch(); return;
+  }
+  if (el.dataset.interest) {
+    const h = findHG(app.view.editing);
+    h.profile ||= {};
+    const cur = h.profile.interests?.length ? h.profile.interests : editableProfile({ ...h, profile: {} }).interests;
+    h.profile.interests = el.checked ? [...new Set([...cur, el.dataset.interest])] : cur.filter(x => x !== el.dataset.interest);
     touch(); return;
   }
   if (el.dataset.upload && el.files?.[0]) {
