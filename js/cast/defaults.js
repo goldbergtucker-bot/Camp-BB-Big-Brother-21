@@ -3,21 +3,21 @@
 import { clamp } from '../core/util.js';
 
 const DEFAULTS = [
-  ['Avery Lennox', 'F', 'Bubbly event planner who befriends everyone in the first hour. Emotional and loyal, wears her heart on her sleeve.', ['outgoing', 'friendly', 'emotional', 'loyal']],
+  ['Avery Lennox', 'F', 'Bubbly event planner who befriends everyone in the first hour. Emotional and loyal, wears her heart on her sleeve.', ['outgoing', 'friendly', 'emotional', 'loyal', 'playful']],
   ['Marcus Hale', 'M', 'Former college linebacker. Competitive comp beast with a temper when he feels disrespected.', ['competitive', 'confident', 'confrontational']],
   ['Priya Desai', 'F', 'Superfan and data analyst. Strategic, calculating, and a little paranoid.', ['strategic', 'superfan', 'paranoid', 'introverted']],
   ['Cole Brandt', 'M', 'Smooth-talking bartender. Charismatic, flirtatious, and happy to tell people what they want to hear.', ['charismatic', 'flirtatious', 'deceptive']],
   ['Delia Moreno', 'F', 'Retired schoolteacher, the mom of the house. Warm, honest, and stubborn.', ['friendly', 'trustworthy', 'loyal']],
   ['Trent Calloway', 'M', 'Crypto bro who thinks he is a mastermind. Manipulative and cocky.', ['manipulative', 'confident', 'strategic']],
   ['Simone Achebe', 'F', 'Nurse and marathon runner. Calm under pressure, very competitive in endurance comps.', ['competitive', 'trustworthy']],
-  ['Jonah Park', 'M', 'Quiet software engineer who keeps to himself and watches everything.', ['introverted', 'strategic', 'shy']],
-  ['Kayla Briggs', 'F', 'Pageant queen with a sarcastic streak. Holds grudges and never forgets a slight.', ['vindictive', 'funny', 'confrontational']],
+  ['Jonah Park', 'M', 'Quiet software engineer who keeps to himself and watches everything.', ['introverted', 'strategic', 'awkward']],
+  ['Kayla Briggs', 'F', 'Pageant queen with a sarcastic streak. Holds grudges and never forgets a slight.', ['vindictive', 'sarcastic', 'confrontational']],
   ['Luis Ortega', 'M', 'Goofy firefighter, class clown of the house. Loyal to a fault.', ['funny', 'loyal', 'friendly', 'outgoing']],
   ['Hannah Wilde', 'F', 'Yoga instructor, laid-back and chill. Prefers to float.', ['lazy', 'friendly']],
   ['Derek Okafor', 'M', 'Lawyer. Charming, strategic, and comfortable lying when it matters.', ['charismatic', 'strategic', 'deceptive']],
   ['Mira Castellano', 'F', 'Tattoo artist. Blunt, fiery, and fiercely loyal to the people she trusts.', ['confrontational', 'loyal', 'emotional']],
   ['Brody Fisk', 'M', 'Fishing guide from the lake country. Easygoing, honest, surprisingly good at puzzles.', ['trustworthy', 'friendly', 'introverted']],
-  ['Tessa Novak', 'F', 'Social media influencer. Outgoing and flirty, anxious about how she is perceived.', ['outgoing', 'flirtatious', 'paranoid']],
+  ['Tessa Novak', 'F', 'Social media influencer. Outgoing and flirty, anxious about how she is perceived.', ['outgoing', 'flirtatious', 'paranoid', 'passive-aggressive']],
   ['Owen Mercer', 'M', 'Poker player. Calculating, deceptive, and patient.', ['strategic', 'deceptive', 'manipulative']],
 ];
 
