@@ -49,8 +49,9 @@ export function say(s, rng, id, text, opts = {}) {
   const heated = opts.mood === 'angry' || opts.mood === 'sad';
   const fits = !heated || rname === 'blunt' || rname === 'dramatic';
   const opens = (opts.game && reg.gOpen) || reg.open, closes = (opts.game && reg.gClose) || reg.close;
-  if (fits && rng.chance(0.22 + verb * 0.22)) out = joinOpener(s, rng.pick(opens), out);
-  if (fits && !heated && rng.chance(0.08 + verb * 0.14)) out = out.replace(/[.!?]?$/, m => m || '.') + ' ' + rng.pick(closes);
+  const words = out.split(/\s+/).length;
+  if (fits && words >= 9 && !out.endsWith('?') && rng.chance(0.06 + verb * 0.08)) out = joinOpener(s, rng.pick(opens), out);
+  if (fits && !heated && !opts.game && words >= 6 && rng.chance(0.03 + verb * 0.05)) out = out.replace(/[.!?]?$/, m => m || '.') + ' ' + rng.pick(closes);
   if (opts.mood === 'angry' && rng.chance(0.35)) out = out.replace(/([a-z]{4,})([.!?])$/i, (m, w, p) => w.toUpperCase() + '!');
   if (opts.mood === 'sad' && rng.chance(0.3)) out = out.replace(/[.!]$/, '...');
   const cps = hg.voice?.catchphrases || [];
