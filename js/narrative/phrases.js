@@ -154,7 +154,7 @@ const B = {
     deflect: ["Oh, don't worry about that right now.", "We'll cross that bridge later, hon."],
     unsure: ["I'm praying on it.", "I just don't know yet, honey."],
     sympathy: ["Oh, honey. Come here.", "That must have been so hard. I'm so sorry.", "Thank you for telling me that."],
-    question: ['How are you doing with all that?', 'And how is your family?', 'Does it still hurt?'],
+    question: ['How are you doing with all that?', 'And how are you now?', 'Does it still hurt?'],
     annoyed: ["Now that's enough.", "I'm going to need you to stop."],
     accuse: ["I need to say this kindly, but honestly: you {g}.", "I was hurt that you {g}. I'm telling you because I care."],
     defend: ["I promise you my heart was in the right place.", "I did what I thought was right."],
@@ -344,6 +344,18 @@ const CHECKIN = {
   chill: ["You good, dude?", "Hey. What's up?"], passiveAggressive: ["Oh, so you're upset now? What happened?", "You okay? Not that anyone asks me."],
 };
 for (const k of Object.keys(CHECKIN)) B[k].checkIn = CHECKIN[k];
+
+// Reacting to a piece of game information someone just shared (never a personal-story follow-up).
+const INFO = {
+  blunt: ['Who told you that?', 'Since when?', 'Then why are they still smiling at me?'], sarcastic: ['Oh, wonderful. Love that for us.', 'Shocking. Truly shocking.', 'Who\'s your source, the hammock?'],
+  bubbly: ['Wait, WHAT? Since when?', 'No way. Are you serious?', 'Okay, I need details. Now.'], hesitant: ['Are you sure about that?', 'Oh. I didn\'t know that.', 'Who said that?'],
+  awkward: ['Wait, is that bad? That sounds bad.', 'Oh. Okay. Huh.', 'Should I know what that means?'], analytical: ['When did that happen?', 'Who else knows?', 'That changes the vote count.'],
+  warm: ['Oh, honey. Who told you that?', 'Lord. Are you sure?', 'That doesn\'t sound like them.'], cocky: ['They think they\'re slick.', 'Let them try.', 'And they think nobody notices?'],
+  goofy: ['Plot twist!', 'Hold on, rewind that.', 'Okay, that is juicy.'], smooth: ['Interesting. Who else heard that?', 'Good to know. Keep that between us.', 'Huh. That explains a lot.'],
+  dramatic: ['Are you KIDDING me?', 'I KNEW something was off!', 'Oh, this is BAD.'], chill: ['Huh. Weird.', 'For real?', 'Wild.'],
+  passiveAggressive: ['Oh, that\'s nice. Nobody tells me anything.', 'Interesting. I\'ll remember that.', 'Of course they did.'],
+};
+for (const k of Object.keys(INFO)) B[k].infoReact = INFO[k];
 
 // Pick a line for an intent in this houseguest's voice. Avoids repeating the same line recently.
 export function phrase(s, rng, id, intent, vars = {}) {
