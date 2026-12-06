@@ -1,5 +1,6 @@
 // Screens: Live Feeds, Episodes (with Diary Room), Popularity, Odds.
 import { escapeHtml as e, ordinal } from '../core/util.js';
+import { timeline } from '../game/continuity.js';
 
 const nk = (s, id) => e(s.cast[id]?.nickname ?? '?');
 const pic = (s, id) => `<img class="mini" src="${s.cast[id].portrait}" alt="" title="${e(s.cast[id].name)}">`;
@@ -37,10 +38,12 @@ export function feedsScreen(app) {
     ? `<div class="btns"><button class="btn" data-action="aiDay" data-day="${feed.day}">${aiCount ? `Rewrite the rest with AI (${aiCount}/${feed.entries.length} done)` : 'Rewrite this day\'s dialogue with AI'}</button>${aiCount ? `<button class="btn" data-action="toggleOriginal">${v.showOriginal ? 'Show AI dialogue' : 'Show simulated dialogue'}</button>` : ''}</div>${app.aiStatus ? `<p class="msg">${e(app.aiStatus)}</p>` : ''}`
     : `<p class="note">Dialogue is written by the built-in personality engine. To have an AI model rewrite it, add your AI endpoint in Advanced Options.</p>`;
   const list = entries.map(x => {
-    const lines = showAi && x.aiLines ? x.aiLines : x.lines;
+    const lines = (showAi && x.aiLines ? x.aiLines : x.lines).filter(l => !(l.sp === null && l.t === x.summary));
+    const tl = timeline(s);
+    const cb = (x.who || []).filter(id => tl.comebackFrom[id] !== undefined && feed.day >= tl.comebackFrom[id] && feed.day < (tl.comebackUntil[id] ?? Infinity));
     const tag = x.drama >= 3 ? '<span class="badge hot">big moment</span>' : '';
     const cls = x.type === 'update' ? (x.kind === 'event' ? 'hl-event' : x.kind === 'routine' ? 'hl-routine' : 'hl-game') : 'hl-scene';
-    return `<details class="feed ${cls}" ${v.expandAll ? 'open' : ''}><summary><span class="ftime">${e(x.time)} BBT</span> – <span class="fsum">${e(x.summary)}</span> ${tag}${x.aiLines && showAi ? '<span class="badge">AI</span>' : ''}</summary><div class="fwho">${x.who.slice(0, 6).map(id => pic(s, id)).join('')}${x.where && x.where !== 'house' ? ` <span class="note" style="margin:0">${e(x.where)}</span>` : ''}</div><div class="dialogue">${linesHtml(s, lines)}${x.aiRejected && !x.aiLines ? `<p class="note">AI rewrite rejected by the validator: ${e(x.aiRejected.join('; '))}</p>` : ''}</div></details>`;
+    return `<details class="feed ${cls}" ${v.expandAll ? 'open' : ''}><summary><span class="ftime">${e(x.time)} BBT</span> – <span class="fsum">${e(x.summary)}</span> ${tag}${cb.length ? `<span class="badge" title="Camp Comeback members live in the house but can't compete or vote">Camp Comeback: ${cb.map(id => nk(s, id)).join(', ')}</span>` : ''}${x.aiLines && showAi ? '<span class="badge">AI</span>' : ''}</summary><div class="fwho">${x.who.slice(0, 6).map(id => pic(s, id)).join('')}${x.where && x.where !== 'house' ? ` <span class="note" style="margin:0">${e(x.where)}</span>` : ''}</div><div class="dialogue">${linesHtml(s, lines)}${x.aiRejected && !x.aiLines ? `<p class="note">AI rewrite rejected by the validator: ${e(x.aiRejected.join('; '))}</p>` : ''}</div></details>`;
   }).join('');
   return `<p class="desc">Chronological highlights from inside the house. Every entry is something that actually happened in the simulation, and each one changed relationships, information or plans. Click an entry for the full conversation.</p>
     <div class="chips">${weekTabs}</div><div class="chips">${dayTabs}</div><div class="chips">${chips}<span class="chip" data-action="expandAll">${v.expandAll ? 'Collapse all' : 'Expand all'}</span></div>
@@ -73,8 +76,8 @@ export function episodesScreen(app) {
     if (g.k === 'scene') {
       const f = g.ref ? s.feeds.find(x => x.day === g.ref.day) : null;
       const entry = f?.entries[g.ref.i];
-      const lines = entry?.aiLines || g.lines;
-      return `<div class="scene"><div class="stime">${g.day ? 'Day ' + g.day + ' · ' : ''}${e(g.time || '')}</div><p class="ssum">${e(g.summary)}</p>${linesHtml(s, lines)}</div>`;
+      const lines = (entry?.aiLines || g.lines || entry?.lines || []).filter(l => !(l.sp === null && l.t === g.summary));
+      return `<div class="scene"><div class="stime">${g.day ? 'Day ' + g.day + ' · ' : ''}${e(g.time || '')}${g.where ? ' · ' + e(g.where) : ''}</div><p class="ssum">${e(g.summary)}</p>${linesHtml(s, lines)}</div>`;
     }
     return '';
   };
