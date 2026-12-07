@@ -15,6 +15,7 @@
 // once every game step it covers has been played, and is never rewritten afterwards — the live
 // show only gains its HOH segment once that competition has been played.
 import { makeRng } from '../core/rng.js';
+import { checkLine, registerLine, noteRejection, pruneLine } from './registry.js';
 import { listNames } from '../core/util.js';
 import { getRel } from '../social/relationships.js';
 import { bond, classify } from '../social/bonds.js';
@@ -120,7 +121,28 @@ function makeCtx(s, spec, rng) {
 }
 const page = (ctx, type, pred = () => true) => ctx.pages.find(p => p.type === type && pred(p));
 const pagesOf = (ctx, type, pred = () => true) => ctx.pages.filter(p => p.type === type && pred(p));
-const push = (ctx, seg) => { if (seg) ctx.segs.push(seg); };
+// Every houseguest line an episode writes itself (not a Live Feed scene or Diary Room session
+// it is showing again — those carry `ref` — and not a ceremony speech quoted from the record,
+// marked `q`) goes through the season-wide registry before it airs. A line that fails is cut;
+// a segment left with nothing in it is not aired.
+const push = (ctx, seg) => {
+  if (!seg) return;
+  if (seg.lines && seg.ref === undefined && !ctx.s.fast) {
+    const i = ctx.segs.length, keep = [];
+    seg.lines.forEach((l, j) => {
+      const str = typeof l === 'string', t = str ? l : l?.t, sp = str ? seg.id : l?.sp;
+      if (!t || !sp || (!str && l.q)) { keep.push(l); return; }
+      const prov = { src: 'episode', event: `ep:${ctx.spec.key}:${i}#${j}`, scope: `ep:${ctx.spec.key}`, speaker: sp, day: ctx.to, week: ctx.week, seg: seg.title || seg.k };
+      const r = checkLine(ctx.s, t, prov);
+      const y = r ? pruneLine(ctx.s, t, prov)?.text : t;
+      if (!y) return;
+      registerLine(ctx.s, y, prov); keep.push(str ? y : { ...l, t: y });
+    });
+    if (!keep.length && !seg.paras?.length && !seg.summary) return;
+    seg.lines = keep;
+  }
+  ctx.segs.push(seg);
+};
 const narr = (ctx, text) => push(ctx, { k: 'narration', text });
 const host = (ctx, text) => push(ctx, { k: 'host', text });
 const act = (ctx, title) => push(ctx, { k: 'act', title });
@@ -283,7 +305,7 @@ function strategyStory(ctx, focus) {
 }
 
 function lightMoment(ctx) {
-  const x = bestScene(ctx, y => y.e.type === 'activity' || y.e.type === 'group', y => (y.e.fun || 0) + y.e.drama + ctx.rng.float(0, 2));
+  const x = bestScene(ctx, y => ['activity', 'group', 'convo', 'groupTalk', 'invented'].includes(y.e.type) && (y.e.lines || []).filter(l => l.sp).length >= 2, y => (y.e.fun || 0) + y.e.drama + (y.e.notes?.some(q => q.fight || q.apology || q.cooked || q.game) ? 3 : 0) + (['convo', 'groupTalk', 'invented'].includes(y.e.type) ? 1.5 : 0) + ctx.rng.float(0, 2));
   if (!x) return false;
   airScene(ctx, x, rng1(ctx, [`Meanwhile, at camp...`, `Not everything in the house is life or death.`, `For a few minutes, nobody is thinking about the game.`]));
   return true;
@@ -602,8 +624,8 @@ function nominationCeremony(ctx, noms) {
   const hohNoms = d.nominees.filter(x => d.nominatedBy[x] === 'hoh');
   // The opening and every speech were decided at the ceremony itself (js/game/motives.js) and are
   // quoted here exactly, so the episode, the feeds and the HOH's Diary Room can't disagree.
-  const lines = [{ sp: H, t: d.opening || `This is the nomination ceremony. It is my responsibility as Head of Household to nominate ${hohNoms.length === 1 ? 'one houseguest' : 'two houseguests'} for eviction.` }];
-  hohNoms.forEach(x => { lines.push({ sp: null, t: `${H === x ? '' : `${n(s, H)} pulls a key.`} ${N(s, x)}'s key is not in the box.`.trim() }); lines.push({ sp: H, t: d.speeches?.[x] || nominationSpeech(s, rng, H, x, d.plan) }); });
+  const lines = [{ sp: H, q: d.opening ? 1 : 0, t: d.opening || `This is the nomination ceremony. It is my responsibility as Head of Household to nominate ${hohNoms.length === 1 ? 'one houseguest' : 'two houseguests'} for eviction.` }];
+  hohNoms.forEach(x => { lines.push({ sp: null, t: `${H === x ? '' : `${n(s, H)} pulls a key.`} ${N(s, x)}'s key is not in the box.`.trim() }); lines.push(d.speeches?.[x] ? { sp: H, t: d.speeches[x], q: 1 } : { sp: H, t: nominationSpeech(s, rng, H, x, d.plan) }); });
   if (d.prankster) { const pn = d.nominees.find(x => d.nominatedBy[x] === 'prankster'); if (pn) lines.push({ sp: null, t: `Then a key with a surprise: America's Prankster has secretly nominated ${N(s, pn)}.` }); }
   if (d.third) lines.push({ sp: null, t: `${N(s, d.third)} joins them as the Field Trip nominee.` });
   lines.push({ sp: null, t: `${listNames(d.nominees.map(x => N(s, x)))} ${d.nominees.length > 1 ? 'are' : 'is'} nominated for eviction.` });
@@ -614,7 +636,7 @@ function nominationCeremony(ctx, noms) {
     const q = nm.data;
     act(ctx, 'The Nightmare');
     narr(ctx, `Later that night, alarms blare through the house. ${N(s, q.holder)} has used the Nightmare Power.`);
-    event(ctx, 'New Nominations', { paras: [`${listNames(q.voided.map(x => n(s, x)))} come off the block. ${n(s, q.hoh)} has to name new nominees on the spot: ${listNames(q.newNominees.map(x => n(s, x)))}.`], lines: q.newNominees.map(x => ({ sp: q.hoh, t: q.speeches?.[x] || nominationSpeech(s, rng, q.hoh, x, q.plan) })) });
+    event(ctx, 'New Nominations', { paras: [`${listNames(q.voided.map(x => n(s, x)))} come off the block. ${n(s, q.hoh)} has to name new nominees on the spot: ${listNames(q.newNominees.map(x => n(s, x)))}.`], lines: q.newNominees.map(x => (q.speeches?.[x] ? { sp: q.hoh, t: q.speeches[x], q: 1 } : { sp: q.hoh, t: nominationSpeech(s, rng, q.hoh, x, q.plan) })) });
     airDiary(ctx, q.holder, 'general', {}, { anyMoment: true });
     ctx.highlights.push(`${n(s, q.holder)} used the Nightmare Power, forcing new nominations`);
   }
@@ -707,7 +729,7 @@ function wednesday(ctx) {
     lines.push({ sp: d.holder, t: `I have won the Power of Veto. I'll give the nominees a chance to plead their case.` });
     for (const x of d.nominees) if (x !== d.holder) lines.push({ sp: x, t: plea(s, rng, x, d.holder) });
     lines.push({ sp: d.holder, t: `I have decided ${d.decision.use ? `to use the Power of Veto on ${d.decision.on === d.holder ? 'myself' : n(s, d.decision.on)}` : 'not to use the Power of Veto'}.` });
-    if (d.replacement) lines.push({ sp: d.chooser, t: d.chooserRole === 'prankster' ? `(America's Prankster names ${n(s, d.replacement)} as the replacement nominee.)` : (d.replacementSpeech || `${n(s, d.replacement)}, I'm naming you as the replacement nominee.`) });
+    if (d.replacement) lines.push({ sp: d.chooser, t: d.chooserRole === 'prankster' ? `(America's Prankster names ${n(s, d.replacement)} as the replacement nominee.)` : (d.replacementSpeech || `${n(s, d.replacement)}, I'm naming you as the replacement nominee.`), q: d.replacementSpeech ? 1 : 0 });
     if (d.noReplacement) lines.push({ sp: null, t: `Because the Field Trip nominee was saved, there is no replacement.` });
     event(ctx, 'Veto Meeting', { lines });
     if (d.replacement || d.decision.use) airDiary(ctx, d.hoh, 'general', {}, { fresh: true });
@@ -1200,7 +1222,7 @@ function fillCoverage(ctx) {
         const vc = s.pages.find(p => p.type === 'vetoCeremony' && p.week === w);
         const ev = s.pages.find(p => p.type === 'eviction' && p.week === w);
         const paras = [`${n(s, d.hoh)} won Head of Household and nominated ${listNames((d.nominees || []).map(x => n(s, x)))}.${d.plan?.backdoor ? ` It was a backdoor: the real target was ${n(s, d.plan.target)}.` : ''}`];
-        const speechLines = (d.nominees || []).filter(x => d.speeches?.[x]).map(x => ({ sp: d.hoh, t: d.speeches[x] }));
+        const speechLines = (d.nominees || []).filter(x => d.speeches?.[x]).map(x => ({ sp: d.hoh, t: d.speeches[x], q: 1 }));
         if (vc) paras.push(vc.data.decision.use ? `${n(s, vc.data.holder)} won the Veto and used it on ${n(s, vc.data.decision.on)}${vc.data.replacement ? `; ${n(s, vc.data.chooser)} named ${n(s, vc.data.replacement)} as the replacement${vc.data.backdoor ? ' — the backdoor worked' : ''}` : ''}.` : `${n(s, vc.data.holder)} won the Veto and didn't use it.`);
         if (ev) paras.push(`${N(s, ev.data.evicted)} was evicted${ev.data.vote ? `, ${ev.data.vote.replace(' Vote', '')}` : ''}.`);
         event(ctx, `Week ${w}`, { paras, lines: speechLines });
