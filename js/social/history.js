@@ -119,6 +119,8 @@ export function memoryOf(s, e, me, other) {
   const day = `on Day ${e.day}`;
   const at = e.where && !['house', 'private', 'late night', 'around the house'].includes(e.where) ? ` ${/^(the|a) /.test(e.where) ? (/(room|bedroom|kitchen|backyard|hammock|lounge|pool|stairs|table|swing|bathroom|pantry)/.test(e.where) ? 'in ' : 'at ') + e.where : 'in ' + e.where}` : '';
   const hr = d.hour != null ? (d.hour >= 24 || d.hour < 5 ? ' at 2 a.m.' : d.hour >= 18 ? ' after dinner' : d.hour < 12 ? ' one morning' : '') : '';
+  if (t === 'talk' && d.third) return me === e.actor ? `I told ${N} that ${d.mine}${at} ${day}` : `${N} told me ${d.third}${at} ${day}`;
+  if (t === 'activity' && d.invented) return `${N} and I ${d.invented}${at}${hr} ${day}`;
   if (t === 'activity' && ACT_PAST[d.activity]) return `${N} and I ${ACT_PAST[d.activity]}${at}${hr} ${day}`;
   if (t === 'personal') {
     const pl = pr(s, d.teller, 2) === 'they';
