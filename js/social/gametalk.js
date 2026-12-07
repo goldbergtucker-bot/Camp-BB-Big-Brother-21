@@ -301,7 +301,7 @@ function vent(s, ctx, rng, a, b, c, where, lines) {
   const mem = bestMemory(s, b, c, ctx.day);
   let outcome, summaryTail;
   if (bClose) {
-    lines.push(L(s, rng, b, mem ? `I hear you. But ${memoryOf(s, mem, b, c)}. That's not the person you're describing.` : `I hear you, but that's not the ${C_} I know.`), L(s, rng, a, rng.pick([`Then maybe you don't know ${C_} as well as you think.`, `Okay. Just keep your eyes open.`, `I'm not asking you to pick. I'm telling you what happened.`])));
+    lines.push(L(s, rng, b, mem ? `I hear you. But ${memoryOf(s, mem, b, c)}. That's not the person you're describing.` : `I hear you, but I haven't seen that side of ${C_}, not once.`), L(s, rng, a, rng.pick([`Then maybe you don't know ${C_} as well as you think.`, `Okay. Just keep your eyes open.`, `I'm not asking you to pick. I'm telling you what happened.`])));
     const leaks = getRel(s, b, a).trust < 50 && rng.chance(0.4 + (getRel(s, b, c).aff - 40) / 120);
     if (leaks) {
       outcome = 'warns';
