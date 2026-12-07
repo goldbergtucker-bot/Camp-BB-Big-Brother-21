@@ -131,7 +131,7 @@ export function editableProfile(hg) {
 export function myFamily(fam) {
   let f = String(fam || '').split(';')[0].trim();
   if (!f) return 'my family';
-  f = f.replace(/\bher\b(?=\s+(every|to|at|on|in|a|and|$))/g, 'me').replace(/\bhim\b/g, 'me').replace(/\bthem\b/g, 'me')
+  f = f.replace(/\bher\b(?=\s+(every|to|at|on|in|a|and)\b|\s*$)/g, 'me').replace(/\bhim\b/g, 'me').replace(/\bthem\b/g, 'me')
     .replace(/\b(his|her|their)\b/g, 'my').replace(/\b(she|he|they) is\b/g, 'I am').replace(/\b(she|he|they)\b/g, 'I');
   if (/^(a|an) /i.test(f)) f = f.replace(/^(a|an) /i, 'my ');
   else if (!/^my\b/i.test(f)) f = 'my ' + f;
