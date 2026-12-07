@@ -12,14 +12,14 @@
 //   lie        (any kind with truth:false, liar set)
 
 export function addFact(s, f) {
-  const fact = { id: 'f' + (s.factSeq = (s.factSeq || 0) + 1), day: s.weekState?.day ?? 1, week: s.weekIndex, truth: true, knownBy: {}, ...f };
+  const fact = { id: 'f' + (s.factSeq = (s.factSeq || 0) + 1), day: s._simDay ?? s.weekState?.day ?? 1, week: s.weekIndex, truth: true, knownBy: {}, ...f };
   s.facts.push(fact);
   return fact;
 }
 
 export function learn(s, fact, who, source, day) {
   if (!fact || !who || fact.knownBy[who]) return false;
-  fact.knownBy[who] = { day: day ?? s.weekState?.day ?? 1, source: source || 'self' };
+  fact.knownBy[who] = { day: day ?? s._simDay ?? s.weekState?.day ?? 1, source: source || 'self' };
   return true;
 }
 
@@ -32,11 +32,13 @@ export function factsKnownBy(s, who, pred = () => true) {
 export function findFact(s, pred) { return s.facts.find(f => !f.retired && pred(f)); }
 
 // Current "X wants Y out" fact, created/refreshed when someone's target changes.
-export function setTargetFact(s, holder, target) {
+// `reason` is the holder's grounded reason (case.js), carried with the fact so that anyone who
+// hears "X wants Y out" also hears why — and passes the same reason along.
+export function setTargetFact(s, holder, target, reason) {
   const old = s.facts.find(f => f.kind === 'targetOf' && f.holder === holder && !f.retired && f.truth);
-  if (old && old.target === target) return old;
+  if (old && old.target === target) { if (reason && !old.reason) old.reason = reason; return old; }
   if (old) old.retired = true;
-  const f = addFact(s, { kind: 'targetOf', holder, target });
+  const f = addFact(s, { kind: 'targetOf', holder, target, reason });
   learn(s, f, holder, 'self');
   return f;
 }
@@ -59,7 +61,7 @@ export function factText(s, f) {
     case 'hohPlan': return f.backdoor ? `${n(f.holder)} plans to backdoor ${n(f.target)}` : `${n(f.holder)} is targeting ${n(f.target)}`;
     case 'power': return `${n(f.holder)} has the ${f.power} power`;
     case 'alliance': { const a = s.alliances.find(x => x.id === f.allianceId); return a ? `${a.members.map(n).join(', ')} are working together` : 'there is an alliance'; }
-    case 'promise': return f.what === 'information' ? `${n(f.holder)} promised to feed ${n(f.target)} information` : f.what === 'safety' ? `${n(f.holder)} promised ${n(f.target)} safety` : `${n(f.holder)} promised ${n(f.target)} ${f.what}`;
+    case 'promise': { const pos = ({ M: 'his', F: 'her' })[s.cast[f.holder]?.gender] || 'their'; return f.what === 'information' ? `${n(f.holder)} promised to feed ${n(f.target)} information` : f.what === 'safety' ? `${n(f.holder)} promised ${n(f.target)} safety` : `${n(f.holder)} promised ${n(f.target)} ${String(f.what).replace(/^their\b/, pos)}`; }
     case 'vote': return `${n(f.holder)} voted to evict ${n(f.target)}`;
     case 'showmance': return `${n(f.holder)} and ${n(f.target)} have a showmance`;
     default: return f.text || '';
