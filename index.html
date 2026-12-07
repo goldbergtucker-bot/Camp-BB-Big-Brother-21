@@ -138,9 +138,16 @@ summary { cursor: pointer; color: var(--link); font-weight: bold; text-align: ce
 .err { color: var(--red); font-weight: bold; margin: 8px 0; }
 .bar { display: inline-block; height: 10px; background: var(--link); vertical-align: middle; }
 
-.placements .grid { flex-wrap: nowrap; gap: 12px 14px; }
-.placements .hg { --portrait: 92px; width: 112px; font-size: 14px; }
-.placements .hg .sub { font-size: 13px; }
+/* Final placements, laid out like BrantSteele's results screen: 5 / 6 / 5, centered rows,
+   square portraits with a thin dark border, three centered lines of bold white text. */
+.placements { container-type: inline-size; margin: 10px auto 6px; }
+.placements .prow { --pcell: clamp(86px, calc((100cqw - 5 * 14px) / 6), 150px); }
+.placements .prow { display: flex; flex-wrap: nowrap; justify-content: center; gap: 0 14px; margin: 0 0 22px; }
+.placements .pcell { flex: 0 0 var(--pcell); width: var(--pcell); text-align: center; font-weight: bold; color: #fff; line-height: 1.22; }
+.placements .pcell img { display: block; width: calc(100% - 22px); aspect-ratio: 1 / 1; height: auto; object-fit: cover; margin: 0 auto 6px; border: 2px solid #111; background: #222; }
+.placements .pname { font-size: 15px; }
+.placements .pplace, .placements .pvotes { font-size: 15px; }
+.placements .pafh { margin-top: 4px; }
 
 /* Live Feeds, Episodes, Popularity, Odds */
 .chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 8px auto; max-width: 900px; }
@@ -201,7 +208,7 @@ td.up { color: var(--green); } td.down { color: var(--red); }
   .nav-subs { width: 100%; display: flex; flex-wrap: wrap; justify-content: center; gap: 0 12px; }
   .nav-sep { display: none; }
   :root { --portrait: 80px; }
-  .placements .grid { flex-wrap: wrap; }
+
 }
 .ep-act { margin: 22px 0 6px; padding-bottom: 3px; border-bottom: 1px solid #6f6762; font-size: 15px; letter-spacing: 1px; text-transform: uppercase; color: var(--sel); }
 .ep-cliff { margin-top: 18px; border-top: 1px dashed #6f6762; padding-top: 8px; }
@@ -228,6 +235,26 @@ td.up { color: var(--green); } td.down { color: var(--red); }
 .bc-why summary { cursor: pointer; color: #ccc; margin-top: 4px; }
 .bc-why div { color: #ddd; margin: 2px 0; }
 @media (max-width: 700px) { .columns { flex-direction: column; } .column { width: auto !important; } }
+
+/* Small screens: the rows wrap, in placement order, three across; nothing overlaps. */
+@media (max-width: 640px) {
+  .placements .prow { --pcell: calc((100cqw - 2 * 10px) / 3); }
+  .placements .prow { flex-wrap: wrap; gap: 14px 10px; margin-bottom: 14px; }
+  .placements .pname, .placements .pplace, .placements .pvotes { font-size: 13px; }
+}
+
+/* One-line feed updates (nothing to expand): styled like a collapsed highlight. */
+.feed.compact { text-align: left; color: #f2f2f2; line-height: 1.5; font-size: 15px; padding: 7px 4px; border-bottom: 1px solid #5f5752; }
+.hl-list .feed.compact { border-bottom: none; padding: 6px 2px; font-style: italic; color: #e6e1dd; }
+.hl-list .feed.compact.hl-event { font-style: normal; font-weight: bold; color: #fff; }
+.hl-list .feed.compact.hl-routine { color: #bdb5b0; }
+@media (max-width: 700px) { .hl-list .feed.compact { font-size: 14px; } }
+
+/* Expanded profile editor sections */
+details.pform { margin: 10px 0; border-top: 1px solid #6f6762; padding-top: 6px; text-align: left; }
+details.pform > summary { cursor: pointer; color: var(--sel); font-weight: bold; font-size: 15px; }
+.pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 4px 18px; margin: 6px 0; }
+.pgrid .stat label { min-width: 150px; display: inline-block; }
 
 </style>
 </head>
