@@ -2,6 +2,7 @@
 // emotional moments and romance. Who does what comes from each person's interests, mood and
 // relationships; a novelty memory keeps the same people from doing the same thing every day.
 import { clamp } from '../core/util.js';
+import { persona } from './convo.js';
 import { getRel } from './relationships.js';
 import { bond, bondEvent, classify, addInsideJoke } from './bonds.js';
 import { raiseConflict } from './conflicts.js';
@@ -606,11 +607,14 @@ function showmanceStrain(s, rng, ctx, a, b, friendOfB) {
 
 // ------------------------------------------------------------------ Solo moments
 function solo(s, rng, ctx) {
-  const intro = ctx.people.filter(x => has(s, x, 'introverted') || has(s, x, 'shy') || s.memory[x].mood < -20 || (prof(s, x)?.interests || []).includes('napping'));
+  // Time alone: introverts (by personality), anyone in a bad mood, nappers.
+  const intro = ctx.people.filter(x => has(s, x, 'introverted') || has(s, x, 'shy') || persona(s, x).extroversion < 40 || s.memory[x].mood < -20 || (prof(s, x)?.interests || []).includes('napping'));
   if (!intro.length) return null;
-  const a = rng.weighted(intro, x => novelty(s, 'solo', [x], ctx.day));
+  const a = rng.weighted(intro, x => novelty(s, 'solo', [x], ctx.day) * (1.5 - persona(s, x).extroversion / 100));
   mark(s, 'solo', [a], ctx.day);
-  const what = rng.pick(['is lying alone on the hammock, staring at the sky', 'is playing solitaire in the lounge', 'is napping through the afternoon', 'is doing laps in the pool by themself', 'is sitting alone in the storage room eating cereal', 'is pacing the backyard, talking quietly to themself']).replace('themself', pr(s, a, 0) === 'them' ? 'themself' : pr(s, a, 0) + 'self').replace('herself', 'herself').replace('himself', 'himself');
+  const SOLO_BY = { reading: 'is rereading one of the three books in the storage room, alone on the patio', art: 'is sketching faces on a napkin at the empty kitchen table', fitness: 'is doing a workout alone in the backyard, earbuds-less and counting out loud', music: 'is humming the same song over and over in the empty bathroom', videoGames: 'is narrating an imaginary video game to the ceiling', outdoors: 'is lying on the backyard turf looking at the one patch of sky', photography: 'is framing imaginary photos with their fingers in the backyard', animals: 'is talking to a moth on the patio like it\'s a pet', technology: 'is explaining how the house cameras probably work, to nobody', cooking: 'is alone in the kitchen inventing a sauce out of condiments' };
+  const own = (prof(s, a)?.topics || []).map(t => SOLO_BY[t]).filter(Boolean);
+  const what = own.length && rng.chance(0.6) ? rng.pick(own) : rng.pick(['is lying alone on the hammock, staring at the sky', 'is playing solitaire in the lounge', 'is napping through the afternoon', 'is doing laps in the pool by themself', 'is sitting alone in the storage room eating cereal', 'is pacing the backyard, talking quietly to themself']).replace('themself', pr(s, a, 0) === 'them' ? 'themself' : pr(s, a, 0) + 'self').replace('herself', 'herself').replace('himself', 'himself');
   return { type: 'solo', who: [a], where: 'alone', summary: `${n(s, a)} ${what}.`, lines: [A(`${n(s, a)} ${what}.`)], drama: 0.2, tags: ['everyday'] };
 }
 
