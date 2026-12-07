@@ -11,6 +11,7 @@ import { getRel } from '../social/relationships.js';
 import { bond } from '../social/bonds.js';
 import { believesTargeted, knows } from '../social/knowledge.js';
 import { caseAgainst } from './case.js';
+import { claimFirst } from '../narrative/registry.js';
 
 const n = (s, id) => s.cast[id]?.nickname || '?';
 const has = (s, id, t) => (s.cast[id]?.traits || []).includes(t);
@@ -131,8 +132,14 @@ export function planCeremony(s, rng, hoh, nominees, plan, roles, ctx = {}) {
     const m = chooseMotive(s, hoh, id, role, { target: plan.target, realTarget: plan.target, avoid: firstKind });
     if (!firstKind && m.kind) firstKind = m.kind;
     motives[id] = { kind: m.kind, cat: m.cat, priv: m.priv, role, evidence: m.evidence || [] };
-    speeches[id] = publicReason(s, rng, hoh, id, m, style);
-    motives[id].hidden = !!publicReason.lastHidden;   // the public reason covers for a personal one
+    // The speech is checked against the season's dialogue registry: an HOH doesn't give a speech
+    // that was already given (by them or anyone) this season. Several ways of saying their real
+    // public reason are tried; if none is new, they keep it to the formal words.
+    const tries = [], hid = [];
+    for (let k = 0; k < (s.fast ? 1 : 6); k++) { tries.push(publicReason(s, rng, hoh, id, m, style)); hid.push(!!publicReason.lastHidden); }
+    const sp = s.fast ? tries[0] : claimFirst(s, tries, { src: 'ceremony', event: `cer:${s.weekIndex}:${hoh}:${id}`, speaker: hoh, day: s.weekState?.day, week: s.weekIndex });
+    speeches[id] = sp || `I nominate ${s.cast[id]?.nickname}.`;
+    motives[id].hidden = sp ? hid[tries.indexOf(sp)] : false;   // the public reason covers for a personal one
   }
   let targetMotive = null;
   if (plan.target) {
@@ -152,7 +159,9 @@ export function planCeremony(s, rng, hoh, nominees, plan, roles, ctx = {}) {
     const whyNot = chosen ? null : promise ? `I promised ${n(s, id)} ${promise.what === 'safety' ? 'safety' : 'my loyalty'}, and I keep my promises.` : ally ? `${n(s, id)} is in my alliance. Not yet.` : getRel(s, hoh, id).aff > 40 ? `I care about ${n(s, id)} too much to do it this week.` : `${n(s, id)} isn't the most urgent problem. Not this week.`;
     return { id, chosen, kind: chosen ? motives[id]?.kind || plan.motive?.kind : m.kind, priv: chosen ? (motives[id]?.priv || plan.motive?.priv) : m.priv, whyNot };
   }).filter(Boolean);
-  return { style, opening: ceremonyOpening(s, rng, hoh, nominees.length, style), motives, speeches, considered };
+  const openings = []; for (let k = 0; k < (s.fast ? 1 : 4); k++) openings.push(ceremonyOpening(s, rng, hoh, nominees.length, style));
+  const opening = s.fast ? openings[0] : (claimFirst(s, openings, { src: 'ceremony', event: `cer:${s.weekIndex}:${hoh}:open`, speaker: hoh, day: s.weekState?.day, week: s.weekIndex }) || `This is the nomination ceremony. It is my responsibility as Head of Household to nominate ${nominees.length === 1 ? 'one houseguest' : 'two houseguests'} for eviction.`);
+  return { style, opening, motives, speeches, considered };
 }
 
 // How the decision developed, in the HOH's own words: who they talked to, what each said, whether
