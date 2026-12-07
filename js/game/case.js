@@ -16,7 +16,7 @@
 import { getRel } from '../social/relationships.js';
 import { bond } from '../social/bonds.js';
 import { knows } from '../social/knowledge.js';
-import { wrongsBy, momentsBetween } from '../social/history.js';
+import { wrongsBy, momentsBetween, memoryOf } from '../social/history.js';
 import { styleOf } from '../narrative/phrases.js';
 
 // How this particular person lands a point — so the same situation sounds different in
@@ -215,10 +215,16 @@ function build(s, v, t, day) {
   if (!wins.length && near.length >= 1) add('compNear', 'strategic', 10 + near.length * 7, `noticed ${T} came second in ${listNames(near.slice(-2).map(r => r.label))}`, `${T} hasn't won yet, but ${T} came second in ${listNames(near.slice(-2).map(r => r.label))}.${(() => { const m = compResults(s, v).find(r => r.label === near[near.length - 1].label); return m ? ` I finished ${ordinal(m.place)} in that one.` : ''; })()} That win is coming.`, `you've been one step from winning ${near.length > 1 ? 'more than once' : 'already'}`, near[near.length - 1].day, [`Second place in ${near[near.length - 1].label}. ${T} is one good day away from the key.`]);
   const friends = activeIds(s).filter(x => x !== t && x !== v && getRel(s, x, t).aff > 45 && getRel(s, v, x).aff < 50).sort((a, c) => getRel(s, c, t).aff - getRel(s, a, t).aff);
   if (friends.length >= 3) {
-    const f0 = friends[0], m = momentsBetween(s, t, f0, day)[0];
-    add('socialThreat', 'strategic', 8 + friends.length * 4, `sees ${T} with ${listNames(friends.slice(0, 3).map(x => n(s, x)))} in ${pr(s, t, 1)} corner${m ? ` — ${T} and ${n(s, f0)} have been close since Day ${m.day}` : ''}`,
-      `Look at who would fight for ${T}: ${listNames(friends.slice(0, 3).map(x => n(s, x)))}.${m ? ` ${T} and ${n(s, f0)} have been attached since Day ${m.day}.` : ''} ${(() => { const mine = friends.slice(0, 3).find(x => getRel(s, v, x).aff > 35); return mine ? `And ${n(s, mine)} is my friend too — if it comes down to ${T} or me, I already know which way ${n(s, mine)} goes.` : `Not one of them would lift a finger for me.`; })()}`,
-      `you have ${listNames(friends.slice(0, 3).map(x => n(s, x)))} in your corner, and I'm not on that list`, undefined, [`If ${T} goes up, ${listNames(friends.slice(0, 3).map(x => n(s, x)))} start campaigning before the ceremony is over. That's the problem.`]);
+    // The reason is the actual thing the speaker saw between them (their most recent good
+    // moment), not a stock line about how long they've been close.
+    const f0 = friends[0], ms = momentsBetween(s, t, f0, day), m = ms[ms.length - 1];
+    const seen = m ? memoryOf(s, m, t, f0) : null;
+    const third = seen ? seen.replace(/^([A-Z][\w'-]*) and I\b/, `${T} and $1`).replace(/\bme\b/g, T).replace(/\bmy\b/g, `${T}'s`).replace(/^I\b/, T) : null;
+    const three = listNames(friends.slice(0, 3).map(x => n(s, x)));
+    const mine = friends.slice(0, 3).find(x => getRel(s, v, x).aff > 35);
+    add('socialThreat', 'strategic', 8 + friends.length * 4, `sees ${T} with ${three} in ${pr(s, t, 1)} corner${third ? ` (${third})` : ''}`,
+      `${T} has ${three}.${third ? ` ${third.charAt(0).toUpperCase() + third.slice(1)} — I was watching.` : ''} ${mine ? `${n(s, mine)} is on my side too, until it's ${T} against me.` : `If ${T} goes up, I'm answering to ${friends.length > 3 ? 'all of them' : 'three people'} at once.`}`,
+      `${three} would go to the wall for you, and I'm not one of the names you'd count`, m?.day, [`Put ${T} on the block and ${three} campaign before the keys are back in the box.`]);
   }
   const act = activeIds(s);
   if (act.length <= 9) {
@@ -291,7 +297,7 @@ export function sayCase(rng, c, i) { if (!c) return null; const all = [c.first, 
 const LEADS = {
   blunt: ['Here it is.', 'Plain and simple:', 'I\'m not going to dress it up.', 'Look —', 'Straight up:', 'I\'ll just say it.'],
   analytical: ['Think it through.', 'Here\'s my read.', 'Objectively —', 'Lay it out and it\'s obvious.', 'The way I see the board,', 'Follow the logic.'],
-  dramatic: ['I swear, I can\'t let this go.', 'Okay, I\'m just going to say it.', 'It\'s been eating at me all day.', 'I need you to hear this.', 'I\'m about to lose it.', 'Honestly? It keeps me up.'],
+  dramatic: ['I swear, I can\'t let this go.', 'Okay, I\'m just going to say it.', 'I need you to hear this.', 'I\'m about to lose it.', 'I can\'t shake it.'],
   sarcastic: ['Fun fact:', 'Oh, it gets better.', 'You\'ll love this.', 'Shocking, I know, but', 'Spoiler:', 'Great news:'],
   smooth: ['Between us,', 'Just so you have it,', 'I\'ll be honest with you, because it\'s you.', 'Quietly —', 'Here\'s what I know.', 'Keep this close.'],
   cocky: ['I called this.', 'I see everything in here.', 'Nobody else is paying attention, but', 'Trust me on this.', 'I\'ve had it figured out for days.', 'Simple read:'],
@@ -305,11 +311,11 @@ const LEADS = {
 };
 const ENDS = {
   blunt: ['That\'s it.', 'End of story.', 'Done.', 'Not complicated.', ''], analytical: ['The math says so.', 'It only gets worse from here.', 'That\'s the whole calculation.', 'Nothing about that is emotional.', ''],
-  dramatic: ['I can\'t.', 'I\'m shaking just saying it.', 'I am so done.', 'It\'s too much.', ''], sarcastic: ['Love that for me.', 'Truly iconic behavior.', 'Cool. Cool cool cool.', 'Great.', ''],
-  smooth: ['Nobody else needs to know that.', 'Keep it between us.', 'File that away.', 'Just something to think about.', ''], cocky: ['I\'m never wrong about this stuff.', 'Watch.', 'Bank on it.', 'Easy.', ''],
+  dramatic: ['I can\'t.', 'I\'m shaking just saying it.', 'I am so done.', 'It\'s too much.', ''], sarcastic: ['Truly iconic behavior.', 'Great.', ''],
+  smooth: ['Nobody else needs to know that.', 'Keep it between us.', 'Just something to think about.', ''], cocky: ['I\'m never wrong about this stuff.', 'Watch.', 'Easy.', ''],
   hesitant: ['Right? I think?', 'Maybe I\'m overthinking.', 'I don\'t know.', 'Is that crazy?', ''], warm: ['Lord help us.', 'I hate it, but it\'s true.', 'I\'m praying on it.', 'Bless it.', ''],
-  goofy: ['Anyway, I need a snack.', 'Okay, jokes back on.', 'That\'s my TED talk.', 'Wild times.', ''], bubbly: ['Like, what?!', 'I can\'t even.', 'Okay, I said it!', 'Ahh.', ''],
-  chill: ['Whatever happens, happens.', 'It is what it is.', 'No stress.', 'Just facts.', ''], passiveAggressive: ['But sure, I\'m the problem.', 'Not that it matters.', 'Just an observation.', 'Anyway.', ''],
+  goofy: ['Anyway, I need a snack.', 'Okay, jokes back on.', 'Wild times.', ''], bubbly: ['Like, what?!', 'I can\'t even.', 'Okay, I said it!', 'Ahh.', ''],
+  chill: ['No stress.', 'Just facts.', ''], passiveAggressive: ['But sure, I\'m the problem.', 'Not that it matters.', 'Just an observation.', 'Anyway.', ''],
   awkward: ['Sorry. That was a lot.', 'Okay. Said it.', 'I\'m going to stop talking.', 'Is that normal to say?', ''],
 };
 export function voicedReason(s, rng, v, c, prefix = '') {
@@ -317,13 +323,13 @@ export function voicedReason(s, rng, v, c, prefix = '') {
   const st = styleOf(s.cast[v]);
   const leads = ['', ...(LEADS[st] || LEADS.chill)], ends = ENDS[st] || ENDS.chill;
   const cores = [c.first, ...(c.alts || [])];
-  const out = [];
-  for (const core of cores) for (const l of leads) for (const e of ends) {
-    const lc = l && !/^(I\b|I'm\b|[A-Z][a-z]+\b(?= (and|has|is|was|won|came|told|put|named|voted|promised|wants|hasn't|in|sat)))/.test(core) ? core.charAt(0).toLowerCase() + core.slice(1) : core;
-    out.push(`${prefix}${l ? l + ' ' : ''}${l ? lc : core}${e ? ' ' + e : ''}`.replace(/\s+/g, ' ').trim());
-  }
-  // deterministic-but-varied order for this speaker
-  const first = out[0];
-  const rest = rng.shuffle ? rng.shuffle(out.slice(1)) : out.slice(1);
-  return { t: first, alts: rest };
+  // Alternatives are the reason's other phrasings (different content from the record), each in
+  // this speaker's manner. Swapping only the opener or the tag line is not a different line,
+  // so those aren't offered as alternatives.
+  const out = cores.map(core => {
+    const l = rng.pick(leads), e = rng.pick(ends);
+    const lc = l && /(,|—|-|:|\bbut)$/.test(l.trim()) && !Object.values(s.cast).some(h => core.startsWith(h.nickname)) && !/^(I\b|I'm\b|[A-Z][a-z]+\b(?= (and|has|is|was|won|came|told|put|named|voted|promised|wants|hasn't|in|sat)))/.test(core) ? core.charAt(0).toLowerCase() + core.slice(1) : core;
+    return `${prefix}${l ? l + ' ' : ''}${lc || core}${e ? ' ' + e : ''}`.replace(/\s+/g, ' ').trim();
+  });
+  return { t: out[0], alts: out.slice(1) };
 }
