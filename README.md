@@ -1,4 +1,4 @@
-[README.md](https://github.com/user-attachments/files/35955929/README.md)
+[README.md](https://github.com/user-attachments/files/35960398/README.md)
 [README.md](https://github.com/user-attachments/files/35927711/README.md)
 [README.md](https://github.com/user-attachments/files/35909499/README.md)
 [README.md](https://github.com/user-attachments/files/35902115/README.md)
@@ -71,18 +71,42 @@ The stylesheet is embedded in `index.html`, so the layout works even if the `css
 
 - `node tests/run-seasons.mjs 500`: fast rule checks across 500 seasons.
 - `node tests/run-seasons.mjs 20 --full`: also generates Live Feeds, Diary Rooms, episodes and odds, and checks them.
-  It also checks nomination motives and speeches, and enforces the 10,000-word episode minimum (episode-length failures are reported separately).
+  It also checks nomination motives and speeches. Episodes under 10,000 words are reported separately; uniqueness takes priority over length.
 - `node tests/save-load.mjs`: saves seasons mid-week (days 17, 45 and 80) the way the app does, loads them, and plays them to the end.
-- `node tests/ai-validation.mjs`: checks the AI request packet and that AI dialogue is rejected when it claims unknown information, names a twist early, or uses someone not in the scene (uses a mocked Worker; no API key needed).
+- `node tests/ai-validation.mjs`: checks the AI request packet and that AI dialogue is rejected when it claims unknown information, names a twist early, uses someone not in the scene, recycles a line from earlier in the season, or uses a blacklisted expression (uses a mocked Worker; no API key needed).
+- `node tests/dialogue-uniqueness.mjs 3 --report=uniqueness.md`: plays three complete seasons on different seeds and audits every houseguest line in the record from scratch. It fails on any exact duplicate, repeated expression, near-copy or blacklisted phrase, and writes a report with the location of each (week, day, feed/Diary Room/episode, speaker), the documented exceptions, and examples the registry stopped during generation.
 
 Nomination motives live in `js/game/motives.js`: each HOH's private reason (personal, strategic, alliance or situational) is chosen from the real game record, and the public speech follows the HOH's style. It can differ from the private reason (pawns are told they are pawns), but it never contradicts it. The feeds' story ledger (`js/social/ledger.js`) keeps the same situation from recurring within a few days.
 
-### Repetition and coverage rules (Live Feeds and Diary Room)
-- No spoken feed line of six or more words is used twice in a season, with names and numbers ignored (`uniqueLines` in `js/social/feedmemory.js`). A generator offers alternative phrasings of the same content; the first unheard one is used. A repeated line with no content is left out, and an everyday scene with nothing new to say is regenerated.
-- A houseguest never repeats a Diary Room sentence. Generic sentences (no day, quote or competition in them) are also never repeated across houseguests (`js/narrative/diary.js`).
+### Season-wide dialogue registry (no recycled dialogue)
+Every houseguest line in the season goes through one registry (`js/narrative/registry.js`) **before** it is accepted. That covers Live Feeds, Diary Room sessions, episode-written lines (exit interviews, goodbye messages, jury house, recaps), nomination and replacement speeches, and AI-written dialogue. The registry never resets. Each line is split into sentences, and a sentence of five or more words is rejected if it:
+1. contains a **blacklisted** stock expression, in any variant (`js/narrative/blacklist.js`: "lift a finger", "close/attached/tight since Day N", "it is what it is", "nothing personal" and others);
+2. is an **exact duplicate** of an earlier sentence after normalization (case, punctuation, quotes, spacing, names and numbers);
+3. shares a **six-word expression** with an earlier sentence (at least two content words), after synonyms are collapsed ("nobody" / "no one" / "not one of them" count as the same thing), so a synonym swap doesn't make a sentence new;
+4. is a **near-copy**: 60% or more of its word triples match an earlier sentence.
+
+Exceptions:
+- Sentences under five words ("Okay.", "No way.", "Same, honestly.") and official ceremony wording ("I vote to evict X.", "This is the nomination ceremony.") are allowed.
+- The same event shown again is not a repeat. This covers an episode replaying a feed scene or Diary Room session, a recap quoting a nomination speech, and a Diary Room session quoting what was said in the feed scene it's about.
+
+When a line is rejected, the system tries, in order: the generator's own alternatives (different content, not a reworded tag line), the line minus the stale sentence (if what's left still says something), and then something the speaker could actually say in this scene (`js/social/rethink.js`: a real shared memory with the listener, their own reason about the person being discussed, a fact they learned and from whom, their latest competition). If nothing passes, the line is cut. An everyday scene left with nothing to say is replaced, and a game scene keeps its stage directions. Ceremony speeches try several versions of the HOH's real reason and fall back to the formal wording.
+
+The registry is derived data: it's rebuilt from the save on load. `node tools/mine-repetition.mjs <seed> <day>` turns the registry off and lists the most repeated sentence shapes and expressions by source. It's how repetitive templates are found.
+
+### Open-ended conversations and activities
+`js/social/convo.js` builds conversations beat by beat from what the people in them have to talk about:
+- their profile (hometown, job, family, why they're here, stories) and a fixed set of everyday particulars (a pet with a name, a first job, a fear, a hidden talent, a comfort food, what they miss);
+- opinions they hold consistently (house debates);
+- what each person has already learned about the others.
+
+Conversations wander between linked topics. People join and leave, and an opinion can turn into a non-game argument (logged as irritation, sometimes a "squabble" conflict that a later scene apologizes for). Two allies left alone can slide into real game talk. Group conversations go around the room. Activities are invented from interests and knowledge: a quiz answered only from what each player has learned, someone's comfort food cooked from memory, a prank built on the target's real pet peeve.
+
+`s.talk` remembers who knows what about whom, which debates each pair has had, and which follow-ups have been used. A pair that talks again picks up with something new (a follow-up, a callback to an inside joke, an apology), never the same conversation. Diary Rooms draw on these scenes, and episodes air them. With the AI Worker configured, these scenes are sent as ordered beats together with each speaker's already-used sentences, and the response is checked against the registry. `node tools/demo-open.mjs 40 2100 2137` prints real examples.
+
+### Coverage
 - Every feed hour from 10 AM to 4 AM gets at least one scene, except while the feeds are down for a competition, ceremony or live show (`simulateDay` in `js/social/scenes.js`).
-- Episodes below 10,000 words are filled, in order, with: unaired feed scenes, unaired Diary Rooms, the jury house, each finalist's case, relationship arcs, a week-by-week season recap and "The Road So Far" retrospectives. All of it comes from the season record.
-- `node tools/sample.mjs <seed> <day>` prints a small sample (ceremonies, deliberation scenes, Diary Rooms, ten hours of feeds, an argument, friendship and romance) for review.
+- Episodes below 10,000 words are filled, in order, with: unaired feed scenes, unaired Diary Rooms, the jury house, each finalist's case, relationship arcs, a week-by-week season recap and "The Road So Far" retrospectives. All of it comes from the season record. **Uniqueness takes priority over length:** nothing is repeated to reach the word count, so offline episodes can come in under 10,000 words (see the test report).
+- `node tools/sample.mjs <seed> <day>` prints a small sample for review.
 
 ## Episodes (BB21 broadcast schedule)
 Episodes follow the real 2019 order: Premiere Part 1 (move-in, Camp Director vote, the four banished),
