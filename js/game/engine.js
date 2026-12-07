@@ -5,6 +5,7 @@ import { listNames, clamp } from '../core/util.js';
 import { addPage, fact, houseSnapshot, weekCfg } from './state.js';
 import * as M from './minds.js';
 import { planCeremony, chooseMotive, ceremonyStyle, publicReason } from './motives.js';
+import { deliberate } from './deliberation.js';
 import { runCompetition } from '../comps/engine.js';
 import { seasonQuestions, memoryQuestions, juryQuestions } from './questions.js';
 import { adjust, addGrudge, addDebt, getRel } from '../social/relationships.js';
@@ -182,6 +183,11 @@ const HANDLERS = {
     houseReacts(s, rng, res.winner, [res.winner]);
     addPage(s, 'competition', 'HoH Competition', { comp: compId, result: res, ineligible: [...ineligible], heading: 'Head of Household' });
     compDiaries(s, rng, res, 'HoH Competition');
+    // The new HOH starts thinking about nominations that night (shown on the Live Feeds).
+    if (s.queue.some(q => q.startsWith('nominations'))) {
+      const el = active(s).filter(id => id !== ws.hoh && !ws.immune.includes(id));
+      if (el.length >= 2) deliberate(s, rng, ws.hoh, el, cfg.prankWeek ? 1 : 2);
+    }
   },
 
   nominations(s, rng) {
