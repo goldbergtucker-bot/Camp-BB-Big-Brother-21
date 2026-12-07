@@ -1,0 +1,123 @@
+== feed-validation
+ok: empty dialogue: repaired (no problems), shown as a one-line update
+ok: missing participants: repaired (missing participants; participants rebuilt from speakers)
+ok: missing timestamp: rejected (missing timestamp)
+ok: null scene: rejected (invalid scene object)
+ok: scene is a string: rejected (invalid scene object)
+ok: line text undefined: repaired (empty or broken line text (undefined))
+ok: unknown speaker: repaired (unknown speaker hg99_ghost; unknown participant id)
+ok: summary is "undefined": repaired (missing or broken summary)
+ok: nothing at all: rejected (missing or broken summary; no content at all)
+ok: empty AI rewrite: repaired (AI dialogue empty or invalid)
+ok: generator failures are logged with their cause (527 failures logged)
+ok: feeds still cover the days the generators failed (Day 1: 31 entries, 18/18 hours; Day 2: 29 entries, 18/18 hours; Day 3: 26 entries, 18/18 hours)
+ok: loading a save repairs broken entries and logs each one
+ok: no render crashes (6 feed days, 2 episodes)
+ok: no empty dialogue boxes in 272 feed cards
+ok: no blank summaries
+ok: no "undefined", "NaN" or "[object" text anywhere
+ok: the houseguest with no last name and an empty profile takes part normally
+
+Feed log (cause → action):
+  527 × generator failed: simulated generation failure → skipped
+  2 × no valid scene generated for this hour → house-state fallback
+  1 × timestamp rebuilt from the hour → repaired
+  2 × invalid scene object → replaced with house state
+  1 × empty or broken line text (null) → replaced with house state
+Feed validation: all checks passed
+exit 0
+== profiles
+ok: profile detail "Tampa Bay Lightning" comes up on the feeds
+ok: profile detail "Dolly Parton" comes up on the feeds
+ok: profile detail "thrifting" comes up on the feeds
+ok: profile detail "friendship bracelets" comes up on the feeds
+ok: profile detail "Denver Broncos" comes up on the feeds
+ok: profile detail "mechanical keyboards" comes up on the feeds
+ok: profile detail "Boston Marathon" comes up on the feeds
+ok: profile detail "Phoenix Suns" comes up on the feeds
+ok: profile detail "enchiladas with green chile" comes up on the feeds
+ok: profile detail "drawing faces" comes up on the feeds
+ok: profile detail "bad puns" comes up on the feeds
+ok: politics comes up only from people who enjoy it and share their views (Cole, Marcus, Trent, Derek)
+ok: people who keep politics private never share it (Avery, Priya, Delia, Simone, Kayla, Hannah, Mira, Tessa, Owen)
+ok: people who don't do politics politely decline (6 times)
+ok: politics is rare, not forced (10 times in 412 conversations)
+ok: faith is mentioned only by people comfortable discussing it (21 times)
+ok: nobody argues about religion (21 replies to faith, none push back; 14 squabbles, none about religion)
+ok: someone whose beliefs are undisclosed never brings them up (Mira)
+ok: insecurities and regrets are shared only with someone close (1 times; closeness 48)
+ok: a funny houseguest jokes and teases more (Luis: 20 in 135 conversation beats, Marcus: 6 in 163)
+ok: an introvert spends more time alone (Jonah: 10 solo scenes, Avery: 3)
+ok: an extrovert starts more conversations (Avery: 39, Jonah: 15)
+ok: sarcastic reactions come from sarcastic people (53 lines, mostly Kayla and the other sarcastic ones)
+ok: peacemaking comes from peacemakers (3 times)
+ok: someone not interested in romance never flirts or falls for anyone (Hannah)
+ok: the houseguest with an empty profile takes part normally (483 scenes, no blank fields)
+ok: houseguests discover common interests (18 times, e.g. sports, technology, fashion, animals, cooking)
+ok: two seeds with the same cast produce different conversations (1 of 210 conversations in seed 9137 repeat one from seed 9101; 16% of individual who-told-whom-what facts recur, as the same people learn about each other)
+ok: changing every political and religious setting does not change a single game decision
+Profiles: all checks passed
+exit 0
+== names
+ok: first-name display: Tucker, Grace
+ok: last-name display: Ricciardi
+ok: nickname display: Ace
+ok: duplicate first names are distinguished: Alex B., Alex C.
+ok: no last name: display "Zed", full name "Zed"
+ok: full names stay in the data
+ok: a saved and loaded season keeps every display-name setting
+ok: season finishes
+ok: no last names in 28616 pieces of generated content
+ok: the last-name houseguest is "Ricciardi" throughout (5843 mentions, "Antonio" 0)
+ok: the nickname houseguest is "Ace" throughout (2207 mentions, "Riley" 0)
+ok: the two Alexes are always "Alex B." or "Alex C.", never a bare "Alex"
+ok: no full names in feeds, Diary Room or ordinary episode content
+ok: eviction pages announce full names (Jonah Park, Grace Pimental, Riley Korengel, …)
+ok: winner and runner-up pages use full names (Antonio Ricciardi, Alex Cordova)
+ok: America's Favorite page uses the full name (Luis Ortega)
+ok: the finale episode announces the winner and runner-up by full name
+ok: episode eviction announcements use full names
+ok: the episode announces America's Favorite by full name
+ok: final placements are laid out 5-6-5 (5-6-5)
+ok: placements run 1st to 16th, left to right, top to bottom
+ok: every placement shows the full name
+ok: nameOf: short and formal contexts
+Names: all checks passed
+exit 0
+== ai-validation
+ok: packet asks for new dialogue from beats, with relationships and recent history
+ok: natural dialogue that stays inside the scene is accepted
+ok: a confident claim the speaker never learned is rejected
+ok: naming a twist before it is announced (Camp Comeback, on Day 2) is rejected
+ok: a speaker who is not in the scene is rejected
+ok: a line recycled from earlier in the season (names swapped) is rejected
+ok: a blacklisted stock expression is rejected
+ok: packet lists what these people already said this season
+AI validation: all checks passed
+exit 0
+== save-load
+saved at day 17: finished, 40 episodes, winner Luis
+saved at day 45: finished, 40 episodes, winner Priya
+saved at day 80: finished, 40 episodes, winner Avery
+Save/load: all checks passed
+exit 0
+== run-seasons
+Seasons: 120
+Aggregate: {
+  nightmareUsed: 60,
+  chaosUsed: 74,
+  panicUsed: 37,
+  backdoorPlans: 31,
+  backdoorHits: 10,
+  ties: 159,
+  vetoUsed: 621,
+  deals: 39,
+  comebackReturnBanished: 22,
+  steps: 16440,
+  winnerHoh: 115
+}
+HOH+POV wins by top-5 comp stats vs bottom-5: { hi: 1473, lo: 631 }
+Nomination speeches: 3120, distinct 798 (26%); "can't stand": 0; motive kinds: [["compThreat",1065],["pawn",492],["compNear",358],["numbers",350],["nominatedMe",314],["outsider",160],["endgame",158],["socialThreat",151],["backdoorPawn",68],["threatToPartner",4]]
+Errors: 0 (0 unique)
+  episode-length failures: 0; other failures: 0
+exit 0
