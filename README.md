@@ -1,4 +1,4 @@
-[README.md](https://github.com/user-attachments/files/35950127/README.md)
+[README.md](https://github.com/user-attachments/files/35955929/README.md)
 [README.md](https://github.com/user-attachments/files/35927711/README.md)
 [README.md](https://github.com/user-attachments/files/35909499/README.md)
 [README.md](https://github.com/user-attachments/files/35902115/README.md)
@@ -76,6 +76,13 @@ The stylesheet is embedded in `index.html`, so the layout works even if the `css
 - `node tests/ai-validation.mjs`: checks the AI request packet and that AI dialogue is rejected when it claims unknown information, names a twist early, or uses someone not in the scene (uses a mocked Worker; no API key needed).
 
 Nomination motives live in `js/game/motives.js`: each HOH's private reason (personal, strategic, alliance or situational) is chosen from the real game record, and the public speech follows the HOH's style. It can differ from the private reason (pawns are told they are pawns), but it never contradicts it. The feeds' story ledger (`js/social/ledger.js`) keeps the same situation from recurring within a few days.
+
+### Repetition and coverage rules (Live Feeds and Diary Room)
+- No spoken feed line of six or more words is used twice in a season, with names and numbers ignored (`uniqueLines` in `js/social/feedmemory.js`). A generator offers alternative phrasings of the same content; the first unheard one is used. A repeated line with no content is left out, and an everyday scene with nothing new to say is regenerated.
+- A houseguest never repeats a Diary Room sentence. Generic sentences (no day, quote or competition in them) are also never repeated across houseguests (`js/narrative/diary.js`).
+- Every feed hour from 10 AM to 4 AM gets at least one scene, except while the feeds are down for a competition, ceremony or live show (`simulateDay` in `js/social/scenes.js`).
+- Episodes below 10,000 words are filled, in order, with: unaired feed scenes, unaired Diary Rooms, the jury house, each finalist's case, relationship arcs, a week-by-week season recap and "The Road So Far" retrospectives. All of it comes from the season record.
+- `node tools/sample.mjs <seed> <day>` prints a small sample (ceremonies, deliberation scenes, Diary Rooms, ten hours of feeds, an argument, friendship and romance) for review.
 
 ## Episodes (BB21 broadcast schedule)
 Episodes follow the real 2019 order: Premiere Part 1 (move-in, Camp Director vote, the four banished),
