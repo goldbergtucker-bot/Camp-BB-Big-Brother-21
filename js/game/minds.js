@@ -8,6 +8,7 @@ import { believesTargeted } from '../social/knowledge.js';
 import { bondProtect } from '../social/bonds.js';
 import { conflictWeight } from '../social/conflicts.js';
 import { choosePawn } from './motives.js';
+import { caseAgainst, caseWeight, priorityOf } from './case.js';
 
 export const activeIds = (s) => Object.keys(s.hg).filter(id => s.hg[id].status === 'active');
 const P = (s, id) => s.memory[id].params;
@@ -46,8 +47,12 @@ export function targetScore(s, rng, v, t, opts = {}) {
   const believed = s.facts ? believesTargeted(s, v, t) : 0;   // learned through conversations
   const perceivedHostility = Math.max(believed, clamp((-back.aff / 100) + rng.normal(0, p.noise) + (has(s, v, 'paranoid') ? 0.12 : 0), -1, 1));
   const pitched = (s.memory[v].pitches?.[t] || 0) / 100 * (0.5 + p.conformity);   // others lobbying v
+  // Each houseguest's own priority changes what counts as a threat.
+  const pri = s.cast[v] ? priorityOf(s, v) : 'loyalty';
+  const threatMul = pri === 'compThreats' ? 1.35 : pri === 'shields' && n > 9 ? 0.45 : pri === 'jury' && n <= 9 ? 1.3 : 1;
   let score = p.wPersonal * (-r.aff / 100)
-    + p.wThreat * th.total * (n <= 8 ? 1.3 : 1)
+    + p.wThreat * (pri === 'compThreats' ? th.comp * 0.7 + th.total * 0.3 : th.total) * (n <= 8 ? 1.3 : 1) * threatMul
+    + (s.hist && !opts.noCase ? caseWeight(s, v, t) * 0.7 : 0)
     + p.wGrudge * grudge
     + p.wDanger * Math.max(0, perceivedHostility)
     - protectOf(s, v, t)
@@ -66,46 +71,44 @@ export function rankTargets(s, rng, v, candidates) {
   return candidates.map(t => ({ id: t, score: targetScore(s, rng, v, t) })).sort((a, b) => b.score - a.score);
 }
 
+// Why v wants t out — the same grounded reason everywhere (see case.js). A predicate: "Jake ___".
 export function reasonFor(s, v, t) {
-  const r = getRel(s, v, t);
-  const g = s.memory[v].grudges[t] || 0;
-  const th = threatOf(s, t);
-  if (g > 35) return `holds a grudge against ${s.cast[t].nickname}`;
-  if (r.aff < -30) return `can't stand ${s.cast[t].nickname}`;
-  if (th.comp > 0.55) return `sees ${s.cast[t].nickname} as a competition threat`;
-  if (th.social > 0.55) return `sees ${s.cast[t].nickname} as a social threat with too many allies`;
-  if (r.trust < 25) return `doesn't trust ${s.cast[t].nickname}`;
-  const T = s.cast[t].nickname;
-  const act = activeIds(s);
-  const link = act.find(x => x !== v && x !== t && getRel(s, t, x).aff > 45 && (getRel(s, v, x).trust < 35 || (s.memory[v].grudges[x] || 0) > 20));
-  if (link) return `worries ${T} is too tight with ${s.cast[link].nickname}`;
-  if (th.total > 0.45) return `thinks ${T} is quietly playing a great game`;
-  if (r.aff < 10) return `has barely had a real conversation with ${T}`;
-  return `thinks nobody would fight to keep ${T}`;
+  const c = caseAgainst(s, v, t)[0];
+  return c ? c.pred : `has no particular reason, just numbers`;
 }
 
 // HOH nominations (count = how many the HOH names; 1 in Prank Week).
 export function chooseNominees(s, rng, hoh, eligible, count) {
-  const ranked = rankTargets(s, rng, hoh, eligible);
+  const ws = s.weekState;
+  // The HOH's deliberation (deliberation.js) decides the target and whether to backdoor; without
+  // one (Nightmare re-nominations, Prank Week), the HOH decides on the spot from the same evidence.
+  const d = ws?.deliberation && ws.deliberation.hoh === hoh && ws.deliberation.week === s.weekIndex ? ws.deliberation : null;
+  let ranked = rankTargets(s, rng, hoh, eligible);
+  if (d && eligible.includes(d.lean)) ranked = [ranked.find(x => x.id === d.lean), ...ranked.filter(x => x.id !== d.lean)];
   const top = ranked[0];
-  const p = P(s, hoh);
-  const allPlayVeto = activeIds(s).length <= s.config.vetoPlayers;
-  const th = threatOf(s, top.id);
-  const wantsBackdoor = count === 2 && !allPlayVeto && eligible.length >= 4 && s.cast[hoh].social.strategic >= 55
-    && th.comp >= 0.45 && rng.chance(0.2 + p.boldness * 0.4);
+  const why = (id) => caseAgainst(s, hoh, id)[0] || null;
   let noms, plan;
-  if (wantsBackdoor) {
-    noms = [ranked[1].id, ranked[2].id];
-    plan = { target: top.id, backdoor: true, reason: reasonFor(s, hoh, top.id) };
+  if (d?.backdoor && count === 2 && eligible.includes(d.backdoor.target) && d.backdoor.target === top.id) {
+    // Pawns: people the HOH trusts and the house will keep, never the target's protectors if avoidable.
+    // Pawns: never the people who would save the target with the Veto, if it can be helped.
+    const savers = new Set(eligible.filter(x => x !== top.id && protectOf(s, x, top.id) > 0.45));
+    const safe = ranked.slice(1).filter(x => !savers.has(x.id));
+    const base = safe.length >= 2 ? safe : ranked.slice(1);
+    const pool = base.map(x => x.id).reverse();
+    const pawn1 = choosePawn(s, rng, hoh, base, top.id) || pool[0];
+    const pawn2 = choosePawn(s, rng, hoh, base.filter(x => x.id !== pawn1), top.id) || pool.find(x => x !== pawn1);
+    noms = [pawn1, pawn2];
+    plan = { target: top.id, backdoor: true, reason: why(top.id)?.pred, motive: why(top.id), backdoorWhy: d.backdoor.why.map(w => w.t), support: d.backdoor.support };
   } else {
     noms = ranked.slice(0, count).map(x => x.id);
-    // Most HOHs pair their target with a pawn: someone they trust who the house will keep.
     if (count === 2 && rng.chance(0.25 + s.cast[hoh].social.strategic / 200)) {
       const pawn = choosePawn(s, rng, hoh, ranked, noms[0]);
-      if (pawn) { noms = [noms[0], pawn]; plan = { target: noms[0], backdoor: false, pawn, reason: reasonFor(s, hoh, noms[0]) }; }
+      if (pawn) { noms = [noms[0], pawn]; plan = { target: noms[0], backdoor: false, pawn, reason: why(noms[0])?.pred, motive: why(noms[0]) }; }
     }
-    plan ||= { target: noms[0], backdoor: false, reason: reasonFor(s, hoh, noms[0]) };
+    plan ||= { target: noms[0], backdoor: false, reason: why(noms[0])?.pred, motive: why(noms[0]) };
   }
+  if (d) { plan.changed = d.changed; plan.consults = d.consults.map(c => ({ ally: c.ally, response: c.response })); plan.backdoorConsidered = d.backdoorConsidered?.rejected || null; }
+  plan.reason ||= 'has no particular reason, just numbers';
   return { noms, plan };
 }
 
@@ -125,12 +128,31 @@ export function vetoDecision(s, rng, holder, ws, diamond = false) {
   if (noms.includes(holder)) return { use: true, on: holder, reason: 'saves themself' };
   const p = P(s, holder);
   if (holder === ws.hoh) {
-    if (ws.plan?.backdoor && replacementEligible(s, ws, null).includes(ws.plan.target)) {
+    // The HOH can change their mind: if someone else has become the bigger problem since the
+    // ceremony (or the target's friends got to them), the backdoor is called off.
+    const nowTop = rankTargets(s, rng, holder, replacementEligible(s, ws, null))[0];
+    if (ws.plan?.backdoor && nowTop && nowTop.id !== ws.plan.target && nowTop.score - targetScore(s, rng, holder, ws.plan.target) > 0.25 && replacementEligible(s, ws, null).includes(ws.plan.target)) {
+      ws.plan.changedAtVeto = nowTop.id;
+      const why = caseAgainst(s, holder, nowTop.id)[0];
+      const was = ws.plan.target;
+      // The HOH still pulls a pawn down — but the replacement is the new target.
+      ws.plan.target = nowTop.id; ws.plan.changedFrom = was; ws.plan.changedAtVeto = null;
+      const pawn = noms.slice().sort((a, b) => targetScore(s, rng, holder, a) - targetScore(s, rng, holder, b))[0];
+      return { use: true, on: pawn, reason: `changes the plan at the last minute: backdoors ${s.cast[nowTop.id].nickname} instead of ${s.cast[was].nickname}${why ? ` (${s.cast[holder].nickname} ${why.pred})` : ''}`, changedMind: true };
+    }
+    if (ws.plan?.backdoor && !ws.plan.changedAtVeto && replacementEligible(s, ws, null).includes(ws.plan.target)) {
       const pawn = noms.slice().sort((a, b) => targetScore(s, rng, holder, a) - targetScore(s, rng, holder, b))[0];
       return { use: true, on: pawn, reason: 'pulls a pawn down to backdoor their real target' };
     }
     return { use: false, reason: 'is happy with their own nominations' };
   }
+  // An ally who is in on the HOH's backdoor (and wants the target gone too) pulls a pawn down.
+  if (ws.plan?.backdoor && ws.plan.target && s.hg[ws.plan.target]?.status === 'active' && s.facts?.some(f => !f.retired && f.kind === 'hohPlan' && f.holder === ws.hoh && f.week === s.weekIndex && f.knownBy?.[holder])
+    && getRel(s, holder, ws.hoh).trust > 50 && protectOf(s, holder, ws.plan.target) < 0.35 && replacementEligible(s, ws, null).includes(ws.plan.target)) {
+    const pawn = noms.slice().sort((a, b) => (getRel(s, holder, b).aff - getRel(s, holder, a).aff))[0];
+    return { use: true, on: pawn, reason: `pulls ${s.cast[pawn].nickname} off the block so ${s.cast[ws.hoh].nickname} can backdoor ${s.cast[ws.plan.target].nickname}` };
+  }
+  const knowsPlan = ws.plan?.backdoor && s.facts?.some(f => !f.retired && f.kind === 'hohPlan' && f.holder === ws.hoh && f.week === s.weekIndex && f.knownBy?.[holder]);
   const values = noms.map(n => ({ id: n, v: -targetScore(s, rng, holder, n) + protectOf(s, holder, n) * 0.5 }));
   values.sort((a, b) => b.v - a.v);
   const best = values[0];
@@ -141,7 +163,7 @@ export function vetoDecision(s, rng, holder, ws, diamond = false) {
     if (myTop.score - targetScore(s, rng, holder, lowestNomTarget) > 0.2)
       return { use: true, on: lowestNomTarget, reason: 'uses the Diamond Veto to name their own replacement' };
   }
-  if (best.v < 0.12) return { use: false, reason: 'has no reason to change the nominations' };
+  if (best.v < 0.12) return { use: false, reason: knowsPlan ? `knew about ${s.cast[ws.hoh].nickname}'s backdoor plan and refused to be the one to pull it off${protectOf(s, holder, ws.plan.target) >= 0.35 ? ` — ${s.cast[holder].nickname} is close with ${s.cast[ws.plan.target].nickname}` : ''}` : 'has no reason to change the nominations' };
   // Who would the HOH likely put up? (holder's guess)
   let risk = 0;
   if (!diamond && replEligible.length) {
