@@ -9,6 +9,7 @@
 // Every change is logged with its cause, so relationships evolve for identifiable reasons.
 import { clamp } from '../core/util.js';
 import { adjust } from './relationships.js';
+import { romanceCap } from './romance.js';
 
 const DIMS = ['fun', 'intimacy', 'strategic', 'romance', 'betrayal'];
 
@@ -52,6 +53,8 @@ function apply(s, a, b, d, day, note, scale) {
     const before = x[k];
     if (v > 0) v *= Math.max(0.15, 1 - before / 125); // closeness grows more slowly as it deepens
     x[k] = clamp(x[k] + v, 0, 100);
+    // Romance only grows where there is attraction to grow it (romance.js).
+    if (k === 'romance' && v > 0 && s.cast[a] && s.cast[b]) x[k] = Math.min(x[k], Math.max(before, romanceCap(s, a, b)));
     const real = x[k] - before;
     if (k === 'fun') { dAff += real * 0.35; dTrust += real * 0.05; }
     if (k === 'intimacy') { dAff += real * 0.45; dTrust += real * 0.35; }
