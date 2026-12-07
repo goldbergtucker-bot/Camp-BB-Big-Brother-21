@@ -1,142 +1,143 @@
-[dialogue-uniqueness.md](https://github.com/user-attachments/files/35960437/dialogue-uniqueness.md)
+[dialogue-uniqueness.md](https://github.com/user-attachments/files/36002691/dialogue-uniqueness.md)
 # Dialogue uniqueness report
 
 3 full season(s). Every houseguest line in the season record is audited from scratch.
-**Totals:** 25235 lines, 38813 sentences (8392 long enough to check). Exact duplicates: 0. Repeated expressions: 0. Near-copies: 0. Blacklisted: 0. Candidates the registry rejected during generation: 166214.
+**Totals:** 26269 lines, 39844 sentences (8695 long enough to check). Exact duplicates: 0. Repeated expressions: 0. Near-copies: 0. Blacklisted: 0. Candidates the registry rejected during generation: 170561.
 
 
 ## Seed 2100
 
-seed 2100: 8184 lines (feed 6432, diary 1351, ceremony 46, episode 355), 12527 sentences, 2789 checked | exact 0, expressions 0, similar 0, blacklist 0 | registry rejected 56145 candidate lines/sentences during generation | exempt: 9548 short, 190 ceremony formulas, 1601 replayed in episodes | 159s
+seed 2100: 8766 lines (feed 6900, diary 1463, ceremony 49, episode 354), 13228 sentences, 2903 checked | exact 0, expressions 0, similar 0, blacklist 0 | registry rejected 57571 candidate lines/sentences during generation | exempt: 10131 short, 194 ceremony formulas, 1717 replayed in episodes | 260s
 
-episodes: 40, words min 1819, median 4382, max 11826; 39 under 10,000 (shortest is 8181 words short)
+episodes: 40, words min 2106, median 4393, max 11944; 39 under 10,000 (shortest is 7894 words short)
 
-### Stopped by the registry before acceptance: 56145 in all (the most recent 20000 by kind: expression 9516, exact 10319, similar 156, blacklist 9)
-- **blacklist** (diary, Day 66, Luis): "That's my TED talk." [thats-my-ted-talk]
-- **blacklist** (feed, Day 67, Luis): "It's nothing personal—" [nothing-personal]
-- **blacklist** (feed, Day 67, Avery): "It is what it is." [it-is-what-it-is]
-- **blacklist** (feed, Day 74, Simone): "It's nothing personal—" [nothing-personal]
-- **blacklist** (feed, Day 74, Kayla): "It is what it is." [it-is-what-it-is]
-- **blacklist** (feed, Day 81, Kayla): "It's nothing personal—" [nothing-personal]
-- **blacklist** (feed, Day 81, Mira): "It is what it is." [it-is-what-it-is]
-- **blacklist** (feed, Day 88, Tessa): "It's nothing personal—" [nothing-personal]
-- **exact** (diary, Day 65, Avery): "We're also both in The Lakeside Council."
-  - already used: Day 4 diary — "We're also both in The Lakeside Council."
-- **exact** (diary, Day 65, Mira): "Simone has been telling people I'm the one who needs to go."
-  - already used: Day 2 diary — "Simone has been telling people I'm the one who needs to go."
-- **exact** (diary, Day 65, Mira): "Simone has been telling people I'm the one who needs to go."
-  - already used: Day 2 diary — "Simone has been telling people I'm the one who needs to go."
-- **exact** (diary, Day 65, Mira): "Avery told me on Day 65 that Priya wants me gone. Fine. Then it's me or Priya."
-  - already used: Day 1 diary — "Cole told me on Day 1 that Simone wants me gone."
-- **exact** (diary, Day 65, Mira): "Avery told me on Day 65 that Priya wants me gone."
-  - already used: Day 1 diary — "Cole told me on Day 1 that Simone wants me gone."
-- **expression** (diary, Day 65, Luis): "Brody promised me safety on Day 20, and so far he has kept it." [on day n and so far]
-  - already used: Day 8 diary — "Tessa promised me a vote on Day 8, and so far she has kept it."
-- **expression** (diary, Day 65, Brody): "Luis told me about work back home ("In my second year on the job…") on Day 60." [in my second year on the]
-  - already used: Day 1 feed — "In my second year on the job I carried a kid out of a house fire and I still keep in touch with the family."
-- **expression** (diary, Day 65, Brody): "Luis told me about work back home ("In my second year on the job…") on Day 60." [in my second year on the]
-  - already used: Day 1 feed — "In my second year on the job I carried a kid out of a house fire and I still keep in touch with the family."
-- **expression** (diary, Day 65, Avery): "Priya sat with me when I was having a hard time on Day 65. We're also both in The Lakeside Council. Priya promised me safety on Day 26, and so far she has kept it." [i was having a hard time]
-  - already used: Day 1 diary — "Priya sat with me in the kitchen when I was having a hard time on Day 1."
-- **expression** (diary, Day 65, Avery): "Priya sat with me when I was having a hard time on Day 65." [i was having a hard time]
-  - already used: Day 1 diary — "Priya sat with me in the kitchen when I was having a hard time on Day 1."
-- **similar** (feed, Day 66, Priya): "I was in that one too — I finished sixth." [0.75]
-  - already used: Day 5 feed — "I was in that one too — I finished 11th."
-- **similar** (feed, Day 66, Kayla): "So if it's you and me at the end, I win." [0.64]
-  - already used: Day 65 feed — "So if it's you and me at the end, you win."
-- **similar** (feed, Day 66, Simone): "Can I be honest with you?" [0.67]
-  - already used: Day 1 feed — "Can I be honest with you about something?"
-- **similar** (feed, Day 66, Simone): "I was in that one too — I finished second." [0.75]
-  - already used: Day 5 feed — "I was in that one too — I finished 11th."
-- **similar** (feed, Day 66, Avery): "Can I be honest with you?" [0.67]
-  - already used: Day 1 feed — "Can I be honest with you about something?"
+### Stopped by the registry before acceptance: 57571 in all (the most recent 20000 by kind: exact 10428, expression 9311, similar 250, blacklist 11)
+- **blacklist** (feed, Day 67, Derek): "It is what it is." [it-is-what-it-is]
+- **blacklist** (feed, Day 74, Mira): "It's nothing personal—" [nothing-personal]
+- **blacklist** (feed, Day 74, Mira): "It's nothing personal—" [nothing-personal]
+- **blacklist** (feed, Day 74, Cole): "It is what it is." [it-is-what-it-is]
+- **blacklist** (feed, Day 79, Hannah): "It's nothing personal—" [nothing-personal]
+- **blacklist** (feed, Day 79, Cole): "It is what it is." [it-is-what-it-is]
+- **blacklist** (feed, Day 81, Avery): "It's nothing personal—" [nothing-personal]
+- **blacklist** (feed, Day 81, Cole): "It is what it is." [it-is-what-it-is]
+- **exact** (feed, Day 67, Simone): "I can't be part of that."
+  - already used: Day 5 feed — "I can't be part of that."
+- **exact** (feed, Day 67, Derek): "Then give me another name, because it's Hannah or it's one of us."
+  - already used: Day 5 feed — "Then give me another name, because it's Priya or it's one of us."
+- **exact** (feed, Day 67, Derek): "Avery has been telling people I'm the one who needs to go."
+  - already used: Day 2 feed — "Trent has been telling people I'm the one who needs to go."
+- **exact** (feed, Day 67, Derek): "Cole voted to evict me and lied to my face about it."
+  - already used: Day 29 feed — "Delia voted to evict me and lied to my face about it."
+- **exact** (feed, Day 67, Derek): "Cole apologized; it didn't land."
+  - already used: Day 7 feed — "Trent apologized; it didn't land."
+- **expression** (feed, Day 67, Derek): "The way I see the board, day 65." [the way i see the board]
+  - already used: Day 3 feed — "The way I see the board, Hannah has Mira, Delia and Priya."
+- **expression** (feed, Day 67, Simone): "Avery told me about dating ("My last boyfriend proposed at an Applebee's…") on Day 67." [my last boyfriend proposed at an]
+  - already used: Day 2 feed — "My last boyfriend proposed at an Applebee's and I said "can I think about it" — out loud, in front of the whole restaurant."
+- **expression** (feed, Day 67, Simone): "Simple read: Cole won the Week 5 Power of Veto ("Counting Sheep on BB Farm") and the Week 8 Power of Veto ("Coral Grief")." [the week n power of veto]
+  - already used: Day 11 feed — "Second place in the Week 1 Power of Veto ("Food Fight")."
+- **expression** (feed, Day 67, Tessa): "I'm sure it's nothing, but Derek told me on Day 57 that Avery wants me gone." [im sure its nothing but xname]
+  - already used: Day 4 feed — "I'm sure it's nothing, but Hannah has Mira, Delia and Priya."
+- **expression** (feed, Day 67, Simone): "Derek sat with me in the kitchen when I was having a hard time on Day 61." [i was having a hard time]
+  - already used: Day 13 feed — "Remember when you sat with me when I was having a hard time?"
+- **similar** (feed, Day 67, Simone): "I was in that one too — I finished second." [0.75]
+  - already used: Day 7 feed — "I was in that one too — I finished third."
+- **similar** (feed, Day 67, Simone): "So if it's you and me at the end, you win." [0.64]
+  - already used: Day 65 feed — "So if it's you and me at the end, I win."
+- **similar** (feed, Day 68, Derek): "So if it's you and me at the end, you win." [0.64]
+  - already used: Day 65 feed — "So if it's you and me at the end, I win."
+- **similar** (feed, Day 68, Priya): "I was in that one too — I finished fourth." [0.75]
+  - already used: Day 7 feed — "I was in that one too — I finished third."
+- **similar** (feed, Day 68, Simone): "I was in that one too — I finished fifth." [0.75]
+  - already used: Day 7 feed — "I was in that one too — I finished third."
 
 ## Seed 2137 (randomized cast)
 
-seed 2137: 8523 lines (feed 6696, diary 1426, ceremony 39, episode 362), 13444 sentences, 2739 checked | exact 0, expressions 0, similar 0, blacklist 0 | registry rejected 54465 candidate lines/sentences during generation | exempt: 10517 short, 188 ceremony formulas, 1671 replayed in episodes | 148s
+seed 2137: 8774 lines (feed 6958, diary 1434, ceremony 46, episode 336), 13671 sentences, 2859 checked | exact 0, expressions 0, similar 0, blacklist 0 | registry rejected 55830 candidate lines/sentences during generation | exempt: 10627 short, 185 ceremony formulas, 1686 replayed in episodes | 253s
 
-episodes: 40, words min 2232, median 4354, max 11596; 39 under 10,000 (shortest is 7768 words short)
+episodes: 40, words min 2159, median 4400, max 11806; 38 under 10,000 (shortest is 7841 words short)
 
-### Stopped by the registry before acceptance: 54465 in all (the most recent 20000 by kind: similar 337, exact 9804, expression 9852, blacklist 7)
-- **blacklist** (feed, Day 67, Simone): "It is what it is." [it-is-what-it-is]
-- **blacklist** (feed, Day 74, Trent): "It is what it is." [it-is-what-it-is]
-- **blacklist** (feed, Day 79, Trent): "It's nothing personal—" [nothing-personal]
-- **blacklist** (feed, Day 81, Derek): "It's nothing personal—" [nothing-personal]
-- **blacklist** (feed, Day 81, Trent): "It is what it is." [it-is-what-it-is]
-- **blacklist** (feed, Day 88, Simone): "It's nothing personal—" [nothing-personal]
-- **blacklist** (feed, Day 88, Derek): "It is what it is." [it-is-what-it-is]
-- **exact** (feed, Day 66, Simone): "I can't keep hoping Jonah loses."
-  - already used: Day 12 feed — "I can't keep hoping Kayla loses."
-- **exact** (feed, Day 66, Simone): "Don't sleep on Owen, either."
-  - already used: Day 2 feed — "Don't sleep on Cole, either."
-- **exact** (feed, Day 66, Simone): "Owen apologized; it didn't land."
-  - already used: Day 23 feed — "Mira apologized; it didn't land."
-- **exact** (feed, Day 66, Simone): "I was in that one too — I finished fourth."
-  - already used: Day 10 feed — "I was in that one too — I finished fourth."
-- **exact** (feed, Day 66, Simone): "I can't keep hoping Trent loses."
-  - already used: Day 12 feed — "I can't keep hoping Kayla loses."
-- **expression** (feed, Day 66, Simone): "Owen voted to evict me and lied to my face about it." [xname voted to evict me and]
-  - already used: Day 22 diary — "Mira: Mira voted to evict me and lied to my face about it."
-- **expression** (feed, Day 66, Derek): "I told Owen about family on Day 45." [told xname about family on day]
-  - already used: Day 2 diary — "Priya: I told Priya about family on Day 1."
-- **expression** (feed, Day 66, Simone): "Wait, so — Trent won the Week 6 Head of Household ("Camp Expo")." [the week n head of household]
-  - already used: Day 5 feed — "No offense to anyone, but Hannah hasn't won yet, but Hannah came second in the Week 1 Head of Household ("Color Wars")."
-- **expression** (feed, Day 66, Derek): "Trent told me about the most embarrassing day of his life ("I once gave a TED-style talk at…") on Day 64." [about the most embarrassing day of]
-  - already used: Day 2 diary — "Derek: I told Derek about the most embarrassing day of my life on Day 2."
-- **expression** (feed, Day 66, Kayla): "Owen voted to evict me and lied to my face about it." [xname voted to evict me and]
-  - already used: Day 22 diary — "Mira: Mira voted to evict me and lied to my face about it."
-- **similar** (feed, Day 66, Simone): "I was in that one too — I finished 11th." [0.75]
-  - already used: Day 10 feed — "I was in that one too — I finished fourth."
-- **similar** (feed, Day 66, Owen): "I was in that one too — I finished third." [0.75]
-  - already used: Day 10 feed — "I was in that one too — I finished fourth."
-- **similar** (feed, Day 66, Owen): "I was in that one too — I finished 12th." [0.75]
-  - already used: Day 10 feed — "I was in that one too — I finished fourth."
-- **similar** (feed, Day 66, Owen): "I was in that one too — I finished third." [0.75]
-  - already used: Day 10 feed — "I was in that one too — I finished fourth."
-- **similar** (feed, Day 66, Owen): "I was in that one too — I finished 10th." [0.75]
-  - already used: Day 10 feed — "I was in that one too — I finished fourth."
+### Stopped by the registry before acceptance: 55830 in all (the most recent 20000 by kind: expression 9383, exact 10395, similar 213, blacklist 9)
+- **blacklist** (feed, Day 67, Trent): "It is what it is." [it-is-what-it-is]
+- **blacklist** (feed, Day 74, Simone): "It's nothing personal—" [nothing-personal]
+- **blacklist** (feed, Day 74, Simone): "It's nothing personal—" [nothing-personal]
+- **blacklist** (feed, Day 74, Luis): "It is what it is." [it-is-what-it-is]
+- **blacklist** (feed, Day 81, Hannah): "It's nothing personal—" [nothing-personal]
+- **blacklist** (feed, Day 81, Hannah): "It's nothing personal—" [nothing-personal]
+- **blacklist** (feed, Day 81, Mira): "It is what it is." [it-is-what-it-is]
+- **blacklist** (feed, Day 88, Cole): "It's nothing personal—" [nothing-personal]
+- **exact** (feed, Day 66, Cole): "Marcus and I never fixed what happened on Day 15."
+  - already used: Day 65 feed — "Tessa and I never fixed what happened on Day 14."
+- **exact** (feed, Day 66, Luis): "I told Tessa about growing up on Day 64."
+  - already used: Day 1 diary — "I told Priya about growing up on Day 1."
+- **exact** (feed, Day 66, Cole): "I nominated Tessa in Week 8."
+  - already used: Day 65 feed — "I nominated Brody in Week 7."
+- **exact** (feed, Day 66, Cole): "That's a hard vote to win back."
+  - already used: Day 65 feed — "That's a hard vote to win back."
+- **exact** (feed, Day 66, Cole): "So if it's you and me at the end, you win."
+  - already used: Day 65 feed — "So if it's you and me at the end, you win."
+- **expression** (feed, Day 66, Luis): "Marcus told me about family ("My brother deployed the same week I…") on Day 50." [my brother deployed the same week]
+  - already used: Day 7 feed — "My brother deployed the same week I got cast; we didn't get to say goodbye properly."
+- **expression** (feed, Day 66, Luis): "Brody told me about the most embarrassing day of his life ("I fell out of my own boat…") on Day 57." [about the most embarrassing day of]
+  - already used: Day 1 diary — "I told Cole about the most embarrassing day of my life today."
+- **expression** (feed, Day 66, Cole): "And on my side: Brody and I never fixed what happened on Day 41." [xname and i never fixed what]
+  - already used: Day 65 feed — "Tessa and I never fixed what happened on Day 14."
+- **expression** (feed, Day 66, Owen): "Brody told me about the most embarrassing day of his life ("I fell out of my own boat…") on Day 57." [about the most embarrassing day of]
+  - already used: Day 1 diary — "I told Cole about the most embarrassing day of my life today."
+- **expression** (feed, Day 66, Mira): "Marcus and I cooked dinner in the kitchen on Day 50." [xname and i cooked dinner in]
+  - already used: Day 3 diary — "Simone and I cooked dinner in the kitchen one morning on Day 3."
+- **similar** (episode, Day 67, Kayla): "Mira, Owen and Luis all want Hannah." [0.71]
+  - already used: Day 6 feed — "Straight up: Tessa, Jonah and Trent all want Simone."
+- **similar** (episode, Day 67, Brody): "I was in that one too — I finished third." [0.75]
+  - already used: Day 5 feed — "I was in that one too — I finished 10th."
+- **similar** (episode, Day 67, Marcus): "I was in that one too — I finished fourth." [0.75]
+  - already used: Day 5 feed — "I was in that one too — I finished 10th."
+- **similar** (episode, Day 67, Brody): "I was in that one too — I finished third." [0.75]
+  - already used: Day 5 feed — "I was in that one too — I finished 10th."
+- **similar** (episode, Day 67, Marcus): "I was in that one too — I finished fourth." [0.75]
+  - already used: Day 5 feed — "I was in that one too — I finished 10th."
 
 ## Seed 2174
 
-seed 2174: 8528 lines (feed 6656, diary 1485, ceremony 47, episode 340), 12842 sentences, 2864 checked | exact 0, expressions 0, similar 0, blacklist 0 | registry rejected 55604 candidate lines/sentences during generation | exempt: 9784 short, 194 ceremony formulas, 1740 replayed in episodes | 155s
+seed 2174: 8729 lines (feed 6882, diary 1448, ceremony 50, episode 349), 12945 sentences, 2933 checked | exact 0, expressions 0, similar 0, blacklist 0 | registry rejected 57160 candidate lines/sentences during generation | exempt: 9816 short, 196 ceremony formulas, 1669 replayed in episodes | 240s
 
-episodes: 40, words min 1988, median 4245, max 12010; 39 under 10,000 (shortest is 8012 words short)
+episodes: 40, words min 2196, median 4309, max 10085; 39 under 10,000 (shortest is 7804 words short)
 
-### Stopped by the registry before acceptance: 55604 in all (the most recent 20000 by kind: exact 10390, expression 9367, similar 236, blacklist 7)
-- **blacklist** (feed, Day 67, Marcus): "It's nothing personal—" [nothing-personal]
-- **blacklist** (feed, Day 67, Avery): "It is what it is." [it-is-what-it-is]
-- **blacklist** (feed, Day 74, Simone): "It's nothing personal—" [nothing-personal]
-- **blacklist** (feed, Day 74, Marcus): "It is what it is." [it-is-what-it-is]
-- **blacklist** (feed, Day 81, Simone): "It is what it is." [it-is-what-it-is]
-- **blacklist** (feed, Day 88, Luis): "It's nothing personal—" [nothing-personal]
-- **blacklist** (feed, Day 88, Delia): "Oh, hon, it is what it is." [it-is-what-it-is]
-- **exact** (feed, Day 66, Jonah): "I miss my Korean-American parents who run a dry cleaner so much it hurts."
-  - already used: Day 5 feed — "I miss my Korean-American parents who run a dry cleaner so much it hurts."
-- **exact** (feed, Day 66, Avery): "Do you remember Day 64?"
-  - already used: Day 11 feed — "Do you remember Day 7?"
-- **exact** (feed, Day 66, Avery): "I told you about what I want out of life."
-  - already used: Day 55 feed — "I told you about what I want out of life."
-- **exact** (feed, Day 66, Avery): "You're the reason I've laughed at all this week."
-  - already used: Day 5 feed — "You're the reason I've laughed at all this week."
-- **exact** (feed, Day 66, Trent): "I wasn't going to tell you, but you should know."
-  - already used: Day 2 feed — "I wasn't going to tell you, but you should know."
-- **expression** (feed, Day 66, Simone): "I think about that more than you'd guess." [i think about that more than]
-  - already used: Day 2 feed — "I think about that more than I let on."
-- **expression** (feed, Day 66, Avery): "Luis sat with me in the kitchen when I was having a hard time on Day 62." [sat with me in the kitchen]
-  - already used: Day 17 feed — "Remember when you sat with me in the kitchen when I was having a hard time?"
-- **expression** (feed, Day 66, Avery): "I sat with Delia when she was having a hard time on Day 64." [she was having a hard time]
-  - already used: Day 1 diary — "I sat with Kayla in the kitchen when she was having a hard time on Day 1."
-- **expression** (feed, Day 66, Trent): "But Delia told me about family ("My granddaughter was born three weeks before…") on Day 64." [my granddaughter was born three weeks]
-  - already used: Day 4 feed — "My granddaughter was born three weeks before I moved into the house — I have held her exactly twice."
-- **expression** (feed, Day 66, Avery): "Then Day 66 happened: public fight about how Avery has been campaigning to get Hannah out." [then day n happened public fight]
-  - already used: Day 22 feed — "Then Day 21 happened: public fight about how Derek spread a lie about Kayla."
-- **similar** (feed, Day 66, Marcus): "I was in that one too — I finished second." [0.75]
-  - already used: Day 8 feed — "I was in that one too — I finished third."
-- **similar** (feed, Day 66, Marcus): "I was in that one too — I finished second." [0.75]
-  - already used: Day 8 feed — "I was in that one too — I finished third."
-- **similar** (feed, Day 66, Trent): "So if it's you and me at the end, you win." [0.64]
+### Stopped by the registry before acceptance: 57160 in all (the most recent 20000 by kind: exact 10497, expression 9228, similar 268, blacklist 7)
+- **blacklist** (feed, Day 67, Marcus): "It is what it is." [it-is-what-it-is]
+- **blacklist** (feed, Day 74, Luis): "It's nothing personal—" [nothing-personal]
+- **blacklist** (feed, Day 74, Delia): "It is what it is." [it-is-what-it-is]
+- **blacklist** (feed, Day 79, Simone): "It is what it is." [it-is-what-it-is]
+- **blacklist** (feed, Day 81, Brody): "It is what it is." [it-is-what-it-is]
+- **blacklist** (feed, Day 88, Simone): "It's nothing personal—" [nothing-personal]
+- **blacklist** (feed, Day 88, Luis): "Fun fact, it is what it is." [it-is-what-it-is]
+- **exact** (feed, Day 67, Simone): "You can't ask me to do that."
+  - already used: Day 43 feed — "You can't ask me to do that."
+- **exact** (feed, Day 67, Mira): "If it's Marcus or one of us, I'm picking us."
+  - already used: Day 33 feed — "If it's Luis or one of us, I'm picking us."
+- **exact** (feed, Day 67, Simone): "But I'm not voting Marcus out myself."
+  - already used: Day 33 feed — "But I'm not voting Luis out myself."
+- **exact** (feed, Day 67, Brody): "Tell me what you know and I'll tell you what I know."
+  - already used: Day 4 feed — "Tell me what you know and I'll tell you what I know."
+- **exact** (feed, Day 67, Marcus): "That's from a good source."
+  - already used: Day 4 feed — "That's from a good source."
+- **expression** (feed, Day 67, Marcus): "I sat with Luis in the kitchen when he was having a hard time on Day 66." [sat with xname in the kitchen]
+  - already used: Day 1 diary — "I keep coming back to Day 1: I sat with Delia in the kitchen when she was having a hard time."
+- **expression** (feed, Day 67, Brody): "I keep going back and forth, but Trent and Jonah are on the jury, and they all like Priya more than me." [i keep going back and forth]
+  - already used: Day 5 feed — "I keep going back and forth."
+- **expression** (feed, Day 67, Marcus): "I sat with Priya when she was having a hard time on Day 66." [she was having a hard time]
+  - already used: Day 1 diary — "I keep coming back to Day 1: I sat with Delia in the kitchen when she was having a hard time."
+- **expression** (feed, Day 67, Delia): "I sat with Priya when she was having a hard time on Day 66." [she was having a hard time]
+  - already used: Day 1 diary — "I keep coming back to Day 1: I sat with Delia in the kitchen when she was having a hard time."
+- **expression** (feed, Day 67, Marcus): "Straight up: Luis won the Week 8 Power of Veto ("Coral Grief")." [straight up xname won the week]
+  - already used: Day 30 feed — "Straight up: Trent won the Week 3 Camp Comeback ("Path to Redemption")."
+- **similar** (feed, Day 67, Priya): "I was in that one too — I finished sixth." [0.75]
+  - already used: Day 5 feed — "I was in that one too — I finished 9th."
+- **similar** (feed, Day 67, Brody): "I was in that one too — I finished third." [0.75]
+  - already used: Day 5 feed — "I was in that one too — I finished 9th."
+- **similar** (feed, Day 67, Derek): "I was in that one too — I finished second." [0.75]
+  - already used: Day 5 feed — "I was in that one too — I finished 9th."
+- **similar** (feed, Day 67, Luis): "So if it's you and me at the end, you win." [0.64]
   - already used: Day 65 feed — "So if it's you and me at the end, I win."
-- **similar** (episode, Day 67, Brody): "I was in that one too — I finished fourth." [0.75]
-  - already used: Day 8 feed — "I was in that one too — I finished third."
-- **similar** (episode, Day 67, Mira): "I was in that one too — I finished fifth." [0.75]
-  - already used: Day 8 feed — "I was in that one too — I finished third."
+- **similar** (feed, Day 67, Priya): "So if it's you and me at the end, you win." [0.64]
+  - already used: Day 65 feed — "So if it's you and me at the end, I win."
