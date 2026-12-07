@@ -21,6 +21,8 @@ const pr = (s, id, i) => (PRON[s.cast[id].gender] || PRON.NB)[i];
 
 // How the aggrieved person (a) describes what b did, from a's point of view.
 const CAUSE_TEXT = {
+  // A fight about something that isn't the game (an opinion, a joke that landed wrong).
+  squabble: (s, a, b, o = {}) => ({ me: `got nasty with me over ${o.topic || 'something stupid'}`, third: `snapped at ${n(s, a)} over ${o.topic || 'something small'}`, theirs: `${n(s, a)} can't take a little disagreement about ${o.topic || 'nothing'}` }),
   nomination: (s, a, b) => ({ me: `put me on the block after everything we talked about`, third: `put ${n(s, a)} on the block`, theirs: `it was a game move — I had to protect myself` }),
   replacement: (s, a, b) => ({ me: `named me as the replacement and blindsided me`, third: `backdoored ${n(s, a)}`, theirs: `the Veto changed everything; it wasn't personal` }),
   vote: (s, a, b) => ({ me: `voted to evict me and lied to my face about it`, third: `voted against ${n(s, a)}`, theirs: `I voted with the house` }),
@@ -41,7 +43,7 @@ export function raiseConflict(s, a, b, type, day, opts = {}) {
   if (!s.cast[a] || !s.cast[b] || a === b) return null;
   s.conflicts ||= [];
   const existing = conflictBetween(s, a, b);
-  const t = (CAUSE_TEXT[type] || CAUSE_TEXT.personal)(s, a, b);
+  const t = (CAUSE_TEXT[type] || CAUSE_TEXT.personal)(s, a, b, opts);
   if (existing) {
     const full = `${n(s, b)} ${t.third}`;
     // The same grievance resurfacing (another person repeating it) only adds a little heat.
