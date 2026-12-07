@@ -20,6 +20,7 @@ import { computeOdds } from '../analytics/odds.js';
 import { recordDiary } from '../narrative/diary.js';
 import { believesTargeted } from '../social/knowledge.js';
 import { refreshEpisodes } from '../narrative/episodes.js';
+import { claimFirst } from '../narrative/registry.js';
 import { TWIST_STEPS, afterNominations, afterVetoDraw, beforeVetoCeremony, expirePowersFor, weekStartPowers } from '../twists/bb21.js';
 
 const nick = (s, id) => s.cast[id].nickname;
@@ -320,9 +321,12 @@ const HANDLERS = {
           const m = chooseMotive(s, chooser, repl, bd ? 'backdoorTarget' : 'target');
           const style = ceremonyStyle(s, chooser);
           data.replacementMotive = { kind: m.kind, cat: m.cat, priv: m.priv, evidence: m.evidence || [] };
-          data.replacementSpeech = bd && style !== 'blunt' && style !== 'confrontational'
-            ? rng.pick([`${nick(s, repl)}, I'm naming you as the replacement nominee. This was always the plan, and I'm sorry you had to find out like this.`, `${nick(s, repl)}, you're the replacement nominee. ${publicReason(s, rng, chooser, repl, m, style).replace(new RegExp('^' + nick(s, repl) + ',\\s*'), '')}`])
-            : `${nick(s, repl)}, I'm naming you as the replacement nominee. ${publicReason(s, rng, chooser, repl, m, style).replace(new RegExp('^' + nick(s, repl) + ',\\s*'), '').replace(/^./, c => c.toUpperCase())}`;
+          const rTries = [];
+          for (let k = 0; k < (s.fast ? 1 : 5); k++) {
+            const why = publicReason(s, rng, chooser, repl, m, style).replace(new RegExp('^' + nick(s, repl) + ',\\s*'), '').replace(/^./, c => c.toUpperCase());
+            rTries.push(bd && style !== 'blunt' && style !== 'confrontational' && k === 0 ? `${nick(s, repl)}, I'm naming you as the replacement nominee. This was always the plan, and I'm sorry you had to find out like this.` : `${nick(s, repl)}, you're the replacement nominee. ${why}`);
+          }
+          data.replacementSpeech = s.fast ? rTries[0] : (claimFirst(s, rTries, { src: 'ceremony', event: `cer:${s.weekIndex}:repl`, speaker: chooser, day: s.weekState?.day, week: s.weekIndex }) || `${nick(s, repl)}, I'm naming you as the replacement nominee.`);
           data.replacementHidden = !!publicReason.lastHidden;
         }
         ws.replacement = repl;
