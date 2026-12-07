@@ -80,6 +80,32 @@ export function makeHouseguest(name, gender, description, traits, i) {
   };
 }
 
+// Each default houseguest's game priority and romantic preferences (who they're attracted to,
+// and how open they are to a showmance in the game). All editable in the Cast editor.
+const PREFS = {
+  'Avery Lennox': ['loyalty', ['M'], 70],
+  'Marcus Hale': ['compThreats', ['F'], 50],
+  'Priya Desai': ['shields', ['M'], 15],
+  'Cole Brandt': ['partner', ['F'], 90],
+  'Delia Moreno': ['loyalty', ['M'], 0],
+  'Trent Calloway': ['control', ['F'], 40],
+  'Simone Achebe': ['compThreats', ['F'], 35],
+  'Jonah Park': ['jury', ['M'], 45],
+  'Kayla Briggs': ['grudges', ['M'], 35],
+  'Luis Ortega': ['loyalty', ['F'], 55],
+  'Hannah Wilde': ['selfPreservation', ['M', 'F'], 60],
+  'Derek Okafor': ['control', ['F'], 25],
+  'Mira Castellano': ['grudges', ['F', 'M'], 50],
+  'Brody Fisk': ['jury', ['F'], 40],
+  'Tessa Novak': ['selfPreservation', ['M'], 80],
+  'Owen Mercer': ['shields', ['F'], 20],
+};
+
 export function defaultCast() {
-  return DEFAULTS.map(([n, g, d, t], i) => makeHouseguest(n, g, d, t, i));
+  return DEFAULTS.map(([n, g, d, t], i) => {
+    const h = makeHouseguest(n, g, d, t, i);
+    const p = PREFS[n];
+    if (p) { h.priority = p[0]; h.romance = { attractedTo: p[1], openness: p[2] }; }
+    return h;
+  });
 }
