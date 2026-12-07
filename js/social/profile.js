@@ -11,6 +11,62 @@ export const INTERESTS = {
   pranks: 'Pranks', basketball: 'Shooting hoops', makeovers: 'Hair & makeup', napping: 'Napping',
 };
 
+// Broader interests a person talks about (not house activities). Custom ones can be typed in.
+export const TOPIC_INTERESTS = {
+  sports: 'Sports', music: 'Music', movies: 'Movies', tv: 'Television', videoGames: 'Video games', reading: 'Reading',
+  cooking: 'Cooking', travel: 'Traveling', fitness: 'Fitness', fashion: 'Fashion', art: 'Art', photography: 'Photography',
+  outdoors: 'Outdoor activities', entertainment: 'Entertainment & pop culture', collecting: 'Collecting', technology: 'Technology', animals: 'Animals',
+};
+// Personality dimensions (0–100). Anything not set is derived from traits and stats, with a
+// small personal offset, so two people with the same stats still behave differently.
+export const PERSONALITY = {
+  extroversion: 'Extroversion (vs. introversion)', confidence: 'Confidence', humor: 'Sense of humor', sarcasm: 'Sarcasm',
+  openness: 'Emotional openness', temperament: 'Even temper', patience: 'Patience', sociability: 'Sociability',
+  assertiveness: 'Assertiveness', empathy: 'Empathy', competitiveness: 'Competitiveness', risk: 'Risk-taking',
+};
+export const COMM_STYLES = { direct: 'Direct', diplomatic: 'Diplomatic', playful: 'Playful', reserved: 'Reserved', blunt: 'Blunt', storyteller: 'Storyteller', analytical: 'Analytical' };
+export const CONFLICT_STYLES = { confront: 'Confronts it head-on', avoid: 'Avoids conflict', compromise: 'Looks for a compromise', cooloff: 'Vents, then forgives', grudge: 'Holds a grudge', mediate: 'Plays peacemaker' };
+export const PARTIES = { '': 'Not set', undisclosed: 'Prefers not to say', unaffiliated: 'Unaffiliated', independent: 'Independent', democrat: 'Democrat', republican: 'Republican', libertarian: 'Libertarian', green: 'Green', other: 'Other (describe below)' };
+export const OUTLOOKS = { '': 'Not set', undisclosed: 'Prefers not to say', progressive: 'Progressive', liberal: 'Liberal', moderate: 'Moderate', conservative: 'Conservative', libertarianLean: 'Libertarian-leaning', apolitical: 'Not political', other: 'Other (describe below)' };
+// Text fields: life experiences, preferences, values. Each may hold several items, one per line.
+export const LIFE_FIELDS = {
+  background: 'General background', childhood: 'Childhood experiences', hometownLife: 'Hometown experiences', school: 'School experiences',
+  careerStory: 'Career experiences', friendships: 'Friendships', milestones: 'Important milestones', memorable: 'Memorable experiences',
+  accomplishments: 'Accomplishments', challenges: 'Challenges overcome', ambitions: 'Future ambitions',
+};
+export const PREF_FIELDS = {
+  favFoods: 'Favorite foods', favMusic: 'Favorite music', favShows: 'Favorite movies & shows', favSports: 'Favorite sports & teams',
+  favActivities: 'Favorite activities', peeves: 'Pet peeves', dislikes: 'Things they dislike', laughs: 'What makes them laugh',
+  socialPref: 'Social preferences', freeTime: 'Free time',
+};
+export const VALUE_FIELDS = {
+  values: 'Personal values', goals: 'Life goals', careerGoals: 'Career ambitions', fears: 'Fears', insecurities: 'Insecurities',
+  regrets: 'Regrets', motivations: 'Motivations', passions: 'Passions',
+};
+const ALL_TEXT = [...Object.keys(LIFE_FIELDS), ...Object.keys(PREF_FIELDS), ...Object.keys(VALUE_FIELDS), 'education', 'customInterests', 'age'];
+export const items = (v) => String(v ?? '').split(/\n|;/).map(x => x.trim()).filter(Boolean);
+
+// Extra detail for the default cast (all editable; politics and religion are mostly unset or
+// private, and never affect game decisions).
+const EXTRA = {
+  'Avery Lennox': { age: 29, education: 'a hospitality degree from USF', topics: ['music', 'fashion', 'tv'], favFoods: 'Cuban sandwiches', favMusic: 'Shania Twain', favShows: 'wedding dress shows', laughs: 'people falling down (gently)', values: 'family first', fears: 'being alone', religion: { tradition: 'Catholic', practicing: false, comfortable: true } },
+  'Marcus Hale': { age: 31, education: 'a sports management degree', topics: ['sports', 'fitness', 'videoGames'], favSports: 'Alabama football', favFoods: 'my grandmother\'s fried catfish', careerGoals: 'coaching at a college program', regrets: 'not calling my brother more before he deployed', religion: { tradition: 'Baptist', practicing: true, comfortable: true } },
+  'Priya Desai': { age: 27, education: 'a statistics degree', topics: ['tv', 'reading', 'technology'], favShows: 'every season of Big Brother', favFoods: 'my dad\'s chole', politics: { party: 'undisclosed', discloses: false, enjoys: false }, insecurities: 'that people think I am cold' },
+  'Cole Brandt': { age: 30, education: 'two semesters of community college', topics: ['music', 'sports', 'entertainment'], favMusic: '90s R&B', favSports: 'the Denver Broncos', laughs: 'his own jokes', politics: { party: 'unaffiliated', outlook: 'apolitical', enjoys: false, discloses: true } },
+  'Delia Moreno': { age: 58, education: 'a teaching degree from UTEP', topics: ['reading', 'cooking', 'animals'], favFoods: 'my own enchiladas', favShows: 'old Westerns', values: 'honesty', religion: { tradition: 'Catholic', practicing: true, comfortable: true }, politics: { party: 'undisclosed', enjoys: false, discloses: false } },
+  'Trent Calloway': { age: 26, topics: ['technology', 'fitness', 'travel'], favFoods: 'sushi', careerGoals: 'running his own fund by thirty', politics: { party: 'libertarian', outlook: 'libertarianLean', enjoys: true, discloses: true } },
+  'Simone Achebe': { age: 33, education: 'a nursing degree from Ohio State', topics: ['fitness', 'music', 'reading'], favMusic: 'Afrobeats', favActivities: 'long runs at sunrise', values: 'showing up for people', religion: { tradition: 'Christian', practicing: true, comfortable: true } },
+  'Jonah Park': { age: 28, education: 'a computer science degree', topics: ['videoGames', 'technology', 'movies'], favShows: 'Studio Ghibli movies', freeTime: 'building mechanical keyboards', socialPref: 'small groups', religion: { tradition: 'none', comfortable: true }, politics: { party: 'independent', outlook: 'moderate', enjoys: false, discloses: true } },
+  'Kayla Briggs': { age: 25, topics: ['fashion', 'entertainment', 'tv'], favShows: 'reality TV reunions', peeves: 'people who clap when they laugh', insecurities: 'that people only see the pageant girl' },
+  'Luis Ortega': { age: 34, topics: ['sports', 'cooking', 'movies'], favSports: 'the Phoenix Suns', favFoods: 'carne asada', favShows: 'action movies', laughs: 'bad puns', religion: { tradition: 'Catholic', practicing: false, comfortable: true }, politics: { party: 'democrat', outlook: 'moderate', enjoys: false, discloses: true } },
+  'Hannah Wilde': { age: 27, topics: ['fitness', 'outdoors', 'music'], favActivities: 'sunrise yoga on the beach', religion: { tradition: 'spiritual but not religious', comfortable: true }, values: 'peace over being right' },
+  'Derek Okafor': { age: 36, education: 'law school at Georgetown', topics: ['sports', 'reading', 'travel'], favSports: 'the Atlanta Hawks', politics: { party: 'independent', outlook: 'moderate', enjoys: true, discloses: true, views: 'I vote on local issues first and national ones second' }, regrets: 'missing my son\'s first steps' },
+  'Mira Castellano': { age: 30, topics: ['art', 'music', 'photography'], favMusic: 'punk and old boleros', passions: 'drawing faces', politics: { party: 'undisclosed', enjoys: false, discloses: false }, religion: { tradition: 'undisclosed', comfortable: false } },
+  'Brody Fisk': { age: 32, topics: ['outdoors', 'animals', 'sports'], favSports: 'Minnesota Vikings', favFoods: 'walleye on a cast-iron pan', freeTime: 'being on the water before sunrise', politics: { party: 'republican', outlook: 'conservative', enjoys: false, discloses: true }, religion: { tradition: 'Lutheran', practicing: true, comfortable: true } },
+  'Tessa Novak': { age: 24, topics: ['fashion', 'photography', 'entertainment'], favShows: 'teen dramas', insecurities: 'what the comments are saying', laughs: 'when someone snorts mid-laugh' },
+  'Owen Mercer': { age: 35, topics: ['entertainment', 'sports', 'technology'], favSports: 'the Vegas Golden Knights', socialPref: 'one-on-one', politics: { party: 'undisclosed', enjoys: false, discloses: false } },
+};
+
 const DEFAULTS = {
   'Avery Lennox': { hometown: 'Tampa, Florida', occupation: 'event planner', family: 'two younger sisters she basically raised; a mom who calls her every single night', interests: ['crafts', 'dancing', 'boardGames', 'makeovers'],
     whyWin: 'to buy my mom a house with a yard, because we always rented',
@@ -112,7 +168,15 @@ export function buildProfile(hg) {
     for (const t of topics) stories.push({ id: 'g' + t, topic: t, text: rng.pick(GENERIC_STORIES[t]), depth: t === 'insecurity' ? 3 : t === 'dating' || t === 'family' ? 2 : 1, generic: true });
   }
   stories = stories.map((x, i) => ({ ...x, id: x.id || 's' + i }));
+  const extra = EXTRA[hg.name] || {};
+  const pick = (k) => (user[k] !== undefined && user[k] !== '' ? user[k] : extra[k]);
+  const rest = {};
+  for (const k of ALL_TEXT) { const v = pick(k); if (v !== undefined && v !== '') rest[k] = v; }
   return {
+    ...rest,
+    topics: (user.topics && user.topics.length ? user.topics : extra.topics) || [],
+    politics: { ...(extra.politics || {}), ...(user.politics || {}) },
+    religion: { ...(extra.religion || {}), ...(user.religion || {}) },
     hometown: user.hometown || base.hometown || rng.pick(TOWNS),
     occupation,
     family: user.family || base.family || rng.pick(['a big loud family back home', 'a mom and a younger brother', 'parents who have been married forty years', 'a best friend who is basically family', 'two older sisters who boss them around']),
@@ -120,6 +184,33 @@ export function buildProfile(hg) {
     whyWin: user.whyWin || base.whyWin || rng.pick(['to change my family\'s life', 'to prove I can do it', 'to pay off my debt and start over', 'because I have wanted this since I was a kid']),
     stories,
   };
+}
+
+// Personality, filled in from traits/stats where the user hasn't set it.
+export function personalityOf(hg) {
+  const u = hg.personality || {};
+  const t = new Set(hg.traits || []), so = hg.social || {}, v = hg.voice || {};
+  const j = (k) => (hashStr((hg.name || '') + k) % 21) - 10;   // personal offset
+  const c = (x) => Math.max(0, Math.min(100, Math.round(x)));
+  const base = {
+    extroversion: (so.social ?? 50) + (t.has('outgoing') ? 20 : 0) - (t.has('introverted') || t.has('shy') ? 25 : 0),
+    confidence: 50 + (t.has('confident') ? 25 : 0) + (t.has('paranoid') ? -15 : 0) + (t.has('awkward') ? -15 : 0),
+    humor: v.humor ?? (t.has('funny') ? 80 : 45),
+    sarcasm: 25 + (t.has('sarcastic') ? 50 : 0) + (t.has('passive-aggressive') ? 15 : 0),
+    openness: 45 + (t.has('emotional') ? 30 : 0) - (t.has('deceptive') ? 10 : 0) - (t.has('introverted') ? 10 : 0),
+    temperament: so.temperament ?? 50,
+    patience: (so.temperament ?? 50) * 0.6 + 20 + (t.has('strategic') ? 10 : 0) - (t.has('confrontational') ? 15 : 0),
+    sociability: so.social ?? 50,
+    assertiveness: 45 + (t.has('confrontational') ? 30 : 0) + (t.has('confident') ? 15 : 0) - (t.has('shy') ? 20 : 0),
+    empathy: 50 + (t.has('friendly') ? 20 : 0) + (t.has('emotional') ? 10 : 0) - (t.has('manipulative') ? 20 : 0) - (t.has('vindictive') ? 10 : 0),
+    competitiveness: 45 + (t.has('competitive') ? 35 : 0) + (t.has('lazy') ? -20 : 0),
+    risk: 40 + (t.has('deceptive') ? 15 : 0) + (t.has('playful') || t.has('funny') ? 15 : 0) + (t.has('paranoid') ? -15 : 0),
+  };
+  const out = {};
+  for (const k of Object.keys(PERSONALITY)) out[k] = u[k] !== undefined && u[k] !== '' ? c(Number(u[k])) : c(base[k] + j(k));
+  out.communication = u.communication || (t.has('confrontational') ? 'blunt' : t.has('funny') || t.has('playful') ? 'playful' : t.has('strategic') ? 'analytical' : t.has('introverted') ? 'reserved' : t.has('charismatic') ? 'storyteller' : 'diplomatic');
+  out.conflict = u.conflict || (t.has('vindictive') ? 'grudge' : t.has('confrontational') ? 'confront' : t.has('trustworthy') || t.has('friendly') ? 'compromise' : t.has('introverted') || t.has('shy') ? 'avoid' : t.has('emotional') ? 'cooloff' : 'mediate');
+  return out;
 }
 
 export function editableProfile(hg) {
