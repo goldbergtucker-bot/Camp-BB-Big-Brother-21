@@ -188,8 +188,10 @@ export function claimEntry(s, rng, e, day) {
     registerLine(s, alt, prov);
     keep.push({ ...l, t: alt, was: l.t });
   });
-  const spokenLeft = keep.filter(l => l.sp).length;
-  if (!spokenLeft && REPLACEABLE.has(e.type)) { purgeScope(s, scope); return false; }
+  // A scene that had dialogue and lost all of it is replaced; a scene that never had any (time
+  // alone, someone asleep) is fine as it is.
+  const spokenLeft = keep.filter(l => l.sp).length, hadSpoken = (e.lines || []).some(l => l.sp);
+  if (!spokenLeft && hadSpoken && REPLACEABLE.has(e.type)) { purgeScope(s, scope); return false; }
   if (!keep.length) keep.push({ sp: null, t: e.summary });
   for (const l of keep) delete l.alts;
   e.lines = keep;
