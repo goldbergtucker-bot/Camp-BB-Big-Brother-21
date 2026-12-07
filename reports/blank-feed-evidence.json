@@ -1,0 +1,16 @@
+{
+ "days": 40,
+ "scenesThatOldRendererShowedEmpty": 64,
+ "example": {
+  "day": 1,
+  "time": "10:11 AM",
+  "type": "solo",
+  "summary": "Brody is lying on the backyard turf looking at the one patch of sky."
+ },
+ "cardsNow": 2297,
+ "oneLineUpdatesNow": 209,
+ "emptyDialogueBoxesNow": 0,
+ "feedLog": [
+  "1× no valid scene generated for this hour → house-state fallback"
+ ]
+}
