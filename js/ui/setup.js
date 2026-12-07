@@ -5,6 +5,8 @@ import { editableProfile, INTERESTS } from '../social/profile.js';
 import { STYLES, STYLE_LABELS } from '../narrative/phrases.js';
 import { REL_TYPES } from '../social/relationships.js';
 import { placeholderPortrait, makeHouseguest } from '../cast/defaults.js';
+import { PRIORITIES } from '../game/case.js';
+import { ATTRACT_LABELS } from '../social/romance.js';
 
 const COMP = [['general', 'General'], ['skill', 'Skill'], ['physical', 'Physical'], ['endurance', 'Endurance'], ['mental', 'Mental']];
 const SOCIAL = [['social', 'Social'], ['strategic', 'Strategic'], ['likability', 'Likability'], ['loyalty', 'Loyalty'], ['deception', 'Deception'], ['temperament', 'Temperament']];
@@ -77,6 +79,11 @@ function hgForm(h) {
     <div class="traits">${Object.keys(INTERESTS).map(k => `<label><input type="checkbox" data-interest="${k}" ${(u.interests?.length ? u.interests : pr.interests).includes(k) ? 'checked' : ''}> ${e(INTERESTS[k])}</label>`).join('')}</div>
     <label>Personal stories (one per line: topic|story in first person|depth 1–3)</label>
     <textarea data-field="profile.stories" placeholder="${e(pr.stories.join('\n'))}">${e((u.stories || []).join('\n'))}</textarea>`; })()}
+    <h3>Game priorities and romance</h3>
+    <div class="row"><label>Strategic priority</label><select data-field="priority" style="flex:1"><option value="">Automatic (from traits)</option>${Object.entries(PRIORITIES).map(([k, l]) => `<option value="${k}" ${h.priority === k ? 'selected' : ''}>${e(l)}</option>`).join('')}</select></div>
+    <div class="row"><label>Attracted to</label>${Object.entries(ATTRACT_LABELS).map(([k, l]) => `<label><input type="checkbox" data-attract="${k}" ${(h.romance?.attractedTo || (h.gender === 'M' ? ['F'] : h.gender === 'F' ? ['M'] : ['M', 'F', 'NB'])).includes(k) ? 'checked' : ''}> ${e(l)}</label>`).join(' ')}
+      <label>Open to a showmance (0–100)</label><input type="number" min="0" max="100" data-field="romance.openness" value="${h.romance?.openness ?? ''}" placeholder="auto"></div>
+    <p class="note">Flirting and showmances only happen between people who are attracted to each other. Untick everything for someone who isn't interested in anyone in the house.</p>
     <h3>Voice (used by Live Feeds and Diary Room)</h3>
     <div class="row"><label>Speaking style</label><select data-field="voice.style"><option value="">Automatic (from traits)</option>${STYLES.map(st => `<option value="${st}" ${h.voice?.style === st ? 'selected' : ''}>${e(STYLE_LABELS[st])}</option>`).join('')}</select></div>
     <div class="row"><label>Catchphrases</label><input type="text" data-field="voice.catchphrases" value="${e((h.voice?.catchphrases || []).join('; '))}" style="flex:1" placeholder="separate with semicolons"></div>
