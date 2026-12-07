@@ -7,6 +7,8 @@ import { makeAlliance } from '../social/alliances.js';
 import { initPopularity } from '../analytics/popularity.js';
 import { seedBonds } from '../social/bonds.js';
 import { buildProfile } from '../social/profile.js';
+import { resolveDisplayNames } from '../core/names.js';
+import { repairFeeds } from '../social/feedcheck.js';
 
 export const STATE_VERSION = 2;
 
@@ -28,6 +30,7 @@ export function newSeasonState({ setup, config, settings = {}, seed, name }) {
   const s0 = seed ?? randomSeed();
   const rng = makeRng(s0);
   const castArr = deepClone(setup.cast);
+  resolveDisplayNames(castArr);
   const cast = Object.fromEntries(castArr.map(h => [h.id, h]));
   const s = {
     version: STATE_VERSION,
@@ -65,7 +68,7 @@ export function newSeasonState({ setup, config, settings = {}, seed, name }) {
     oddsHistory: [],
     flirtCount: {},
     fast: false,
-    bonds: {}, conflicts: [], profiles: {}, disclosures: {}, novelty: {}, guiltQueue: [], recentLines: {}, episodeList: [],
+    feedLog: [], bonds: {}, conflicts: [], profiles: {}, disclosures: {}, novelty: {}, guiltQueue: [], recentLines: {}, episodeList: [],
   };
   for (const id of s.order) {
     s.hg[id] = { status: 'active', placement: null, evictedWeek: null, record: emptyRecord(), evictionVote: null, departureNote: null };
@@ -88,7 +91,14 @@ export function newMemory(hg) {
 // Bring older saves up to the current shape.
 export function migrate(s) {
   s.bonds ||= {}; s.conflicts ||= []; s.disclosures ||= {}; s.novelty ||= {}; s.guiltQueue ||= []; s.recentLines ||= {}; s.episodeList ||= [];
-  if (!s.profiles) { s.profiles = {}; for (const id of Object.keys(s.cast || {})) s.profiles[id] = buildProfile(s.cast[id]); }
+  // Names: older saves get first/last/display-name fields filled in from what they already had.
+  resolveDisplayNames(s.cast || {});
+  // Profiles: fill in any field added since the save was made, never overwriting what's there.
+  s.profiles ||= {};
+  for (const id of Object.keys(s.cast || {})) { const fresh = buildProfile(s.cast[id]); const cur = s.profiles[id] || {}; for (const k of Object.keys(fresh)) if (cur[k] === undefined) cur[k] = fresh[k]; s.profiles[id] = cur; }
+  s.feedLog ||= [];
+  // Feeds saved by older versions: broken or empty entries are repaired (and logged).
+  if (s.feeds?.length) repairFeeds(s);
   s.facts ||= []; s.feeds ||= []; s.socialDay ||= 0; s.episodes ||= {}; s.diaries ||= []; s.oddsHistory ||= []; s.flirtCount ||= {};
   for (const id of Object.keys(s.memory || {})) { const m = s.memory[id]; m.pitches ||= {}; m.campaign ||= {}; m.secretsToTell ||= []; }
   s.version = STATE_VERSION;
