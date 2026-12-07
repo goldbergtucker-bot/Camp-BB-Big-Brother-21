@@ -12,6 +12,7 @@ import { feedsScreen, episodesScreen, popularityScreen, oddsScreen } from './ui/
 import { enhanceFeedDay, enhanceDiaries } from './narrative/ai.js';
 import * as DB from './storage/db.js';
 import { escapeHtml as e, deepClone, clamp } from './core/util.js';
+import { resolveDisplayNames, fullName } from './core/names.js';
 import { REL_TYPES } from './social/relationships.js';
 
 const CONFIGS = { bb21: BB21 };
@@ -63,6 +64,7 @@ async function restoreWorkspace() {
 const $ = (sel) => document.querySelector(sel);
 
 function render() {
+  if (app.setup?.cast) resolveDisplayNames(app.setup.cast);
   $('#left').innerHTML = renderLeft();
   $('#right').innerHTML = renderRight();
   $('#center').innerHTML = renderCenter();
@@ -462,7 +464,25 @@ document.addEventListener('input', (ev) => {
       if (f === 'priority') { if (el.value) h.priority = el.value; else delete h.priority; }
       else if (f === 'romance.openness') { h.romance ||= {}; if (el.value === '') delete h.romance.openness; else h.romance.openness = clamp(Number(el.value) || 0, 0, 100); }
       else if (f === 'voice.style') { h.voice ||= {}; if (el.value) h.voice.style = el.value; else delete h.voice.style; }
-      else if (f.startsWith('profile.')) { h.profile ||= {}; const k = f.slice(8); if (k === 'stories') h.profile.stories = el.value.split('\n').map(x => x.trim()).filter(Boolean); else h.profile[k] = el.value.trim(); }
+      else if (f === 'first' || f === 'last' || f === 'nick' || f === 'displayAs') {
+        h[f] = el.value.trim();
+        h.name = fullName(h);
+        resolveDisplayNames(app.setup.cast);
+        if (h.portraitIsPlaceholder) h.portrait = placeholderPortrait(h.name, app.setup.cast.indexOf(h));
+        // Show what they'll be called right away (without re-rendering the form mid-typing).
+        const note = document.getElementById('namenote');
+        if (note) note.innerHTML = `Called <b>${e(h.nickname)}</b> in the feeds, Diary Room and episodes; <b>${e(h.name)}</b> for evictions and final results.`;
+      }
+      else if (f === 'profile.stories') { h.profile ||= {}; h.profile.stories = el.value.split('\n').map(x => x.trim()).filter(Boolean); }
+      else if (f.startsWith('profile.') || f.startsWith('personality.') || f === 'romance.orientation') {
+        // Nested optional fields; blank means "not set" (the suggestion is used).
+        const path = f.split('.'), root = path.shift();
+        let o = (h[root] ||= {});
+        while (path.length > 1) o = (o[path.shift()] ||= {});
+        const k = path[0], numeric = (root === 'personality' && !['communication', 'conflict'].includes(k)) || f === 'profile.age';
+        const v = el.value.trim();
+        if (v === '') delete o[k]; else o[k] = numeric ? clamp(Math.round(Number(v) || 0), 0, 120) : v;
+      }
       else if (f === 'voice.catchphrases') h.voice.catchphrases = el.value.split(';').map(x => x.trim()).filter(Boolean);
       else if (f.startsWith('voice.')) h.voice[f.slice(6)] = clamp(Number(el.value) || 0, 0, 100);
       else h[f] = el.value;
@@ -500,6 +520,13 @@ document.addEventListener('change', async (ev) => {
     h.profile ||= {};
     const cur = h.profile.interests?.length ? h.profile.interests : editableProfile({ ...h, profile: {} }).interests;
     h.profile.interests = el.checked ? [...new Set([...cur, el.dataset.interest])] : cur.filter(x => x !== el.dataset.interest);
+    touch(); return;
+  }
+  if (el.dataset.bool || el.dataset.topic || el.dataset.crush) {
+    const h = findHG(app.view.editing); if (!h) return;
+    if (el.dataset.bool) { const path = el.dataset.bool.split('.'), root = path.shift(); let o = (h[root] ||= {}); while (path.length > 1) o = (o[path.shift()] ||= {}); o[path[0]] = el.checked; }
+    if (el.dataset.topic) { h.profile ||= {}; const cur = h.profile.topics || []; h.profile.topics = el.checked ? [...new Set([...cur, el.dataset.topic])] : cur.filter(x => x !== el.dataset.topic); }
+    if (el.dataset.crush) { h.romance ||= {}; const cur = h.romance.crushOn || []; h.romance.crushOn = el.checked ? [...new Set([...cur, el.dataset.crush])] : cur.filter(x => x !== el.dataset.crush); }
     touch(); return;
   }
   if (el.dataset.upload && el.files?.[0]) {
