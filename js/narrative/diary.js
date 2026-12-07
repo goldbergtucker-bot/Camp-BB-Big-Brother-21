@@ -10,6 +10,7 @@ import { bond, classify } from '../social/bonds.js';
 import { openConflicts } from '../social/conflicts.js';
 import { styleOf } from './phrases.js';
 import { validateDiary } from '../game/continuity.js';
+import { checkLine, registerLine, noteRejection, pruneLine } from './registry.js';
 import { recallEntry, relationshipNote, relationshipNotes, grievanceNote, voiceLength } from './recall.js';
 import { caseAgainst, voicedReason } from '../game/case.js';
 import { currentPlan, momentsBetween, memoryOf, bestMemory } from '../social/history.js';
@@ -189,25 +190,30 @@ export function diarySession(s, rng, id, moment, extra = {}) {
   const style = styleOf(s.cast[id]);
   const out = [];
   s._drSession = new Set();
-  // No sentence is ever said twice by the same houseguest in the season (names don't count as
-  // a difference: "Kayla and I check in" and "Tessa and I check in" are the same sentence).
-  const said0 = ((s.drSaid ||= {})[id] ||= []);
-  // Also across houseguests: a sentence one person said isn't handed to another with the names
-  // swapped. (Short sentences — under six words — are exempt; people do say "I'm exhausted.")
-  const all = (s.drSaidAll ||= {});
-  // Sentences anchored to specifics (a day, a quote, a competition) can share a shape across
-  // people — two houseguests can both say what happened on Day 9 — but generic sentiment can't.
-  let raw = '';
-  const said = { includes: (k) => said0.includes(k) || (k.split(' ').length >= 6 && !/\d|"/.test(raw) && !!all[k]), push: (k) => { said0.push(k); all[k] = 1; }, get length() { return said0.length; }, splice: (...a) => said0.splice(...a) };
+  // Every sentence goes through the season-wide registry (js/narrative/registry.js): nothing
+  // said anywhere this season — feeds, other Diary Rooms, episodes, ceremonies — is said again,
+  // by anyone, with names or synonyms swapped. Short sentences (under five words) are exempt.
+  const day0 = s.socialDay || ws.day || 1;
+  const uid = `${day0}.${(s._drUid = (s._drUid || 0) + 1)}`;
+  // A session about a feed scene may quote what was said in it: that's the same event.
+  const refs = extra.today?.uid ? (extra.today.lines || []).map((l, j) => `feed:${extra.today.uid}#${j}`) : undefined;
+  const prov = () => ({ src: 'diary', event: `dr:${uid}#${out.length}`, speaker: id, day: day0, week: s.weekIndex, moment, refs });
   const names = Object.values(s.cast).map(c => c.nickname).filter(Boolean).sort((a, b) => b.length - a.length);
   const norm = (x) => names.reduce((acc, nm) => acc.split(nm).join('X'), x).toLowerCase().replace(/\d+/g, 'n').replace(/[^a-z ]/g, '').replace(/\s+/g, ' ').trim();
+  const registered = new Set();
+  const ok = (x, log) => {
+    if (!x || /\bnull\b|\bundefined\b/.test(x) || out.some(o => norm(o) === norm(x))) return false;
+    const r = checkLine(s, x, prov());
+    if (r && log) noteRejection(s, x, r, prov());
+    return !r;
+  };
+  const take = (x) => { registerLine(s, x, prov()); registered.add(out.length); out.push(x); };
+  // A line with one stale sentence keeps the rest if the rest still says something.
+  const trim = (x) => { if (!x || typeof x !== 'string' || /\bnull\b|\bundefined\b/.test(x)) return null; const p = pruneLine(s, x, prov()); return p && !out.some(o => norm(o) === norm(p.text)) ? p.text : null; };
   const add = (t) => {
     if (Array.isArray(t)) { t.forEach(add); return; }
-    if (t && t.alt) { const pick = t.alt.filter(Boolean).find(x => { raw = x; return !said.includes(norm(x)) && !out.some(o => norm(o) === norm(x)); }); if (pick) { out.push(pick); said.push(norm(pick)); } return; }
-    if (!t || /\bnull\b|\bundefined\b/.test(t)) return;
-    const k = norm(t); raw = t;
-    if (said.includes(k) || out.some(o => norm(o) === k)) return;
-    out.push(t); said.push(k);
+    if (t && t.alt) { const opts = t.alt.filter(Boolean); const pick = opts.find((x, i) => ok(x, i === 0)) || trim(opts[0]); if (pick) take(pick); return; }
+    if (ok(t, false)) take(t); else { const p = trim(t); if (p) take(p); }
   };
   const day = s.socialDay || ws.day || 1;
   // A recalled scene is one unit: if its opening can't be said (already said this season), the
@@ -362,6 +368,19 @@ export function diarySession(s, rng, id, moment, extra = {}) {
     case 'storyline': {
       const x = extra.about;
       if (extra.today) addUnit(recallEntry(s, rng, id, extra.today, day));
+      // What was actually said in the scene, quoted — the words are the scene's own.
+      if (extra.today && refs) {
+        const said = (extra.today.lines || []).filter(l => l.sp && l.t.split(' ').length >= 6 && !/"/.test(l.t) && !/\?$/.test(l.t));
+        const theirs = said.filter(l => l.sp !== id), mine = said.filter(l => l.sp === id);
+        const best = (arr) => arr.slice().sort((x, y) => y.t.length - x.t.length)[0];
+        const q = theirs.length && rng.chance(0.65) ? best(theirs) : best(mine) || best(theirs);
+        if (q) {
+          const O = q.sp === id ? null : n(s, q.sp), aff = O ? getRel(s, id, q.sp).aff : 0;
+          const before = out.length;
+          add(O ? `${O} said, "${q.t}"` : `I said, "${q.t}"`);
+          if (out.length > before) add(O ? (aff > 35 ? rng.pick(['I believe that.', 'That got me.', 'I love that.', 'That stuck with me.']) : aff < -5 ? rng.pick(['Sure.', 'Okay.', 'Interesting choice.', 'We\'ll see.']) : rng.pick(['Noted.', 'Huh.', 'Good to know.', 'Filing it.'])) : rng.pick(['And I meant it.', 'Maybe too much.', 'I stand by it.', 'No regrets.']));
+        }
+      }
       // After the scene itself: what it means for where they stand with that person.
       if (x && s.cast[x] && (out.length === 0 || voiceLength(s, id) >= 2)) {
         const c = openConflicts(s).find(c0 => (c0.a === id && c0.b === x) || (c0.b === id && c0.a === x));
@@ -441,8 +460,17 @@ export function diarySession(s, rng, id, moment, extra = {}) {
     }
   }
   if (out.length && rng.chance(0.2)) add(fresh(s, rng, id, COLOR[style] || COLOR.chill));
-  if (said.length > 5000) said.splice(0, said.length - 5000);
-  return { id, week: s.weekIndex, day: ws.day, moment, lines: out };
+  // Lines pushed directly (decisions, plan reasons) are checked here, in order.
+  const lines = [];
+  out.forEach((x, i) => {
+    if (registered.has(i)) { lines.push(x); return; }
+    const p = { src: 'diary', event: `dr:${uid}#${i}`, speaker: id, day: day0, week: s.weekIndex, moment, refs };
+    const r = checkLine(s, x, p);
+    const y = r ? pruneLine(s, x, p)?.text : x;
+    if (!y) return;
+    registerLine(s, y, p); lines.push(y);
+  });
+  return { id, uid, refs, week: s.weekIndex, day: ws.day, moment, lines };
 }
 
 export function recordDiary(s, rng, id, moment, extra) {
