@@ -33,7 +33,7 @@ function mem(s) {
 }
 
 // Wrap the generator so phrase choices avoid what the house has said in the last `window` days.
-export function freshRng(s, rng, day, window = 14) {
+export function freshRng(s, rng, day, window = 999) {
   const m = mem(s);
   const f = Object.create(rng);
   f.pick = (arr) => {
@@ -62,13 +62,13 @@ export function repetitive(s, e, day) {
   // ledger (js/social/ledger.js) refuses to re-run a situation — same pair, same target, same
   // pitch — until something new is on the table. Only everyday-life scenes are re-rolled here.
   if (!REPLACEABLE.has(e.type) && !(e.type === 'update' && e.kind === 'routine')) return null;
+  // Season-wide: a scene whose summary or whose dialogue has been heard before (names aside) is
+  // re-rolled, however long ago it was.
   const sum = tpl(s, e.summary);
   const lastSum = m.sums[sum];
-  if (lastSum !== undefined && day - lastSum < 6) return 'summary repeats Day ' + lastSum;
-  const spoken = (e.lines || []).filter(l => !isAction(l) && String(l.t).split(/\s+/).length >= 5);
-  let stale = 0;
-  for (const l of spoken) { const d = m.lines[tpl(s, l.t)]; if (d !== undefined && day - d < 7) stale++; }
-  if (spoken.length >= 2 && stale / spoken.length > 0.5) return 'recycled dialogue';
+  if (lastSum !== undefined && day - lastSum < 10) return 'summary repeats Day ' + lastSum;
+  const spoken = (e.lines || []).filter(l => !isAction(l) && String(l.t).split(/\s+/).length >= 6);
+  // (spoken lines are made unique by uniqueLines() before this check)
   // The same activity with the same people two days running is a rerun, not a new moment.
   if (e.activity) { const k = e.activity + ':' + (e.who || []).slice().sort().join(','); if (m.acts[k] !== undefined && day - m.acts[k] < 3) return 'same activity, same people'; }
   return null;
@@ -93,10 +93,81 @@ export function noteRejected(s, reason) {
 // Keep the memory from growing without bound: forget lines nobody has used in 45 days.
 export function pruneMemory(s, day) {
   const m = mem(s);
-  for (const k of ['lines', 'sums', 'acts']) for (const [t, d] of Object.entries(m[k])) if (day - d > 45) delete m[k][t];
+  for (const [t, d] of Object.entries(m.acts)) if (day - d > 45) delete m.acts[t];   // lines and summaries are kept all season
 }
 
 export function staleLine(s, text, day, window = 14) {
   const d = mem(s).lines[tpl(s, text)];
   return d !== undefined && day - d < window;
+}
+
+// For game and conflict scenes (which can't be thrown away once they've happened): drop spoken
+// lines the house has already heard this season, as long as the conversation still stands
+// (its opening exchange is kept, and at least three lines remain).
+export function dropRecycled(s, e) {
+  const m = mem(s);
+  const lines = e.lines || [];
+  const keep = lines.filter((l, i) => {
+    if (isAction(l) || i <= 1) return true;
+    if (String(l.t).split(/\s+/).length < 5) return true;
+    return m.lines[tpl(s, l.t)] === undefined;
+  });
+  if (keep.length >= 3 && keep.length < lines.length) { e.lines = keep; return lines.length - keep.length; }
+  return 0;
+}
+
+// No spoken line of six words or more is said twice in a season (names and numbers don't make a
+// line different). For each repeat: use another phrasing of the same content if the generator
+// supplied one; otherwise, if the line is just conversational glue (no names, days, quotes or
+// facts in it), leave it out — the conversation keeps its substance. A line that carries the
+// scene's content and can't be re-phrased stays only if nothing else in the scene carries content.
+// Returns false if nothing worth airing is left (the scene is then regenerated or skipped).
+function essential(s, l) {
+  if (l.ess) return true;
+  const t = String(l.t);
+  if (/\d|"/.test(t)) return true;
+  const re = nameRe(s); const names = re ? (t.match(re) || []).length : 0;
+  return names >= 2;
+}
+export function uniqueLines(s, e) {
+  const m = mem(s);
+  const lines = e.lines || [];
+  const seenHere = new Set();
+  const drop = new Set();
+  lines.forEach((l, i) => {
+    if (!l.sp || String(l.t).split(/\s+/).length < 6) return;
+    let k = tpl(s, l.t);
+    if (m.lines[k] === undefined && !seenHere.has(k)) { seenHere.add(k); return; }
+    const alt = (l.alts || []).find(x => { const kk = tpl(s, x); return m.lines[kk] === undefined && !seenHere.has(kk); });
+    if (alt) { l.t = alt; seenHere.add(tpl(s, alt)); return; }
+    drop.add(i);
+  });
+  if (!drop.size) return true;
+  // A repeated line survives only if it is the one thing carrying the scene's content.
+  let kept = false;
+  const keep = lines.filter((l, i) => {
+    if (!drop.has(i)) return true;
+    if (!kept && essential(s, l) && !lines.some((o, j) => j !== i && !drop.has(j) && o.sp)) { kept = true; return true; }
+    return false;
+  });
+  const spokenLeft = keep.filter(l => l.sp).length;
+  // Everyday scenes with nothing new to say are thrown away and replaced. Game scenes have already
+  // changed the game, so they stay as a feed highlight (summary and stage directions) without
+  // the recycled dialogue.
+  if (!spokenLeft && REPLACEABLE.has(e.type)) return false;
+  if (!keep.length) keep.push({ sp: null, t: e.summary });
+  e.lines = keep;
+  return true;
+}
+
+// Has the house already heard this line this season (names and numbers aside)? Generators use
+// this to pick a way of saying something that hasn't been said.
+export function isFresh(s, text, alsoUsed) {
+  const k = tpl(s, text);
+  if (alsoUsed && alsoUsed.has(k)) return false;
+  return mem(s).lines[k] === undefined;
+}
+export function pickFresh(s, options, alsoUsed) {
+  for (const o of options) if (o && isFresh(s, o, alsoUsed)) { if (alsoUsed) alsoUsed.add(tpl(s, o)); return o; }
+  return null;
 }
