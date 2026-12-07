@@ -9,6 +9,9 @@
 //    summaries, recycled dialogue) so it can be rejected and replaced before it reaches the feeds.
 //  - remember() records an accepted entry: its lines, its summary, the activity and the pairing.
 
+import { checkLine, registerLine, purgeScope, noteRejection, pruneLine } from '../narrative/registry.js';
+import { rethinkOptions } from './rethink.js';
+
 let namesKey = '', namesRe = null;
 function nameRe(s) {
   const names = Object.values(s.cast).map(c => c.nickname).filter(Boolean);
@@ -52,7 +55,7 @@ const isAction = (l) => !l.sp;
 // Only everyday-life entries can be thrown away and replaced: game conversations and conflict
 // beats have already changed what people know and feel, so those are kept varied at the source
 // (fresh phrase choice, larger variant pools) instead of being discarded after the fact.
-const REPLACEABLE = new Set(['activity', 'group', 'solo', 'chat', 'cooking', 'workout', 'hangout', 'joke', 'smalltalk', 'storytelling', 'chores']);
+const REPLACEABLE = new Set(['activity', 'group', 'solo', 'chat', 'cooking', 'workout', 'hangout', 'joke', 'smalltalk', 'storytelling', 'chores', 'convo', 'groupTalk', 'invented']);
 export function repetitive(s, e, day) {
   const m = mem(s);
   if (e.type === 'update' && e.kind === 'event') return null;
@@ -156,6 +159,39 @@ export function uniqueLines(s, e) {
   // the recycled dialogue.
   if (!spokenLeft && REPLACEABLE.has(e.type)) return false;
   if (!keep.length) keep.push({ sp: null, t: e.summary });
+  e.lines = keep;
+  return true;
+}
+
+// The season-wide registry gate (js/narrative/registry.js). Every spoken line of the scene is
+// checked before the scene is accepted. A line that fails is replaced by one of its own
+// alternatives, then by something the speaker could actually say here (rethink.js: a real
+// memory with the listener, their own reason about the person under discussion, something they
+// know, what they just went through). If nothing passes, the line is left out. An everyday scene
+// left with nothing to say is rejected and replaced; a game scene keeps its stage directions.
+export function claimEntry(s, rng, e, day) {
+  e.uid ||= `${day}.${(s._feedUid = (s._feedUid || 0) + 1)}`;
+  const scope = `pend:${e.uid}`;
+  const keep = [];
+  let rethought = null;
+  (e.lines || []).forEach((l, j) => {
+    if (!l.sp) { keep.push(l); return; }
+    const prov = { src: 'feed', event: `feed:${e.uid}#${j}`, scope, speaker: l.sp, day, week: s.weekIndex, type: e.type };
+    const first = checkLine(s, l.t, prov);
+    if (!first) { registerLine(s, l.t, prov); keep.push(l); return; }
+    const pick = (opts) => opts.find(o => o && !checkLine(s, o, prov));
+    let alt = pick(l.alts || []);
+    if (!alt) alt = pruneLine(s, l.t, prov)?.text;
+    else noteRejection(s, l.t, first, prov);
+    if (!alt) { rethought ||= rethinkOptions(s, rng, l.sp, e, day); alt = pick(rethought.filter(o => !keep.some(k => k.t === o))); }
+    if (!alt) return;
+    registerLine(s, alt, prov);
+    keep.push({ ...l, t: alt, was: l.t });
+  });
+  const spokenLeft = keep.filter(l => l.sp).length;
+  if (!spokenLeft && REPLACEABLE.has(e.type)) { purgeScope(s, scope); return false; }
+  if (!keep.length) keep.push({ sp: null, t: e.summary });
+  for (const l of keep) delete l.alts;
   e.lines = keep;
   return true;
 }
