@@ -1,7 +1,4 @@
-[README.md](https://github.com/user-attachments/files/36002095/README.md)
-[README.md](https://github.com/user-attachments/files/35927711/README.md)
-[README.md](https://github.com/user-attachments/files/35909499/README.md)
-[README.md](https://github.com/user-attachments/files/35902115/README.md)
+[README.md](https://github.com/user-attachments/files/36003319/README.md)
 # Camp BB Simulator — Big Brother 21 format
 
 An original, fan-made Big Brother season simulator with a classic three-column layout. It recreates the **Big Brother 21 (US, 2019) "Camp BB"** format with your own custom cast.
