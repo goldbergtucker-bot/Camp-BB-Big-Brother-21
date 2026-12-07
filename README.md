@@ -1,4 +1,4 @@
-[README.md](https://github.com/user-attachments/files/35960398/README.md)
+[README.md](https://github.com/user-attachments/files/36002095/README.md)
 [README.md](https://github.com/user-attachments/files/35927711/README.md)
 [README.md](https://github.com/user-attachments/files/35909499/README.md)
 [README.md](https://github.com/user-attachments/files/35902115/README.md)
@@ -74,6 +74,9 @@ The stylesheet is embedded in `index.html`, so the layout works even if the `css
   It also checks nomination motives and speeches. Episodes under 10,000 words are reported separately; uniqueness takes priority over length.
 - `node tests/save-load.mjs`: saves seasons mid-week (days 17, 45 and 80) the way the app does, loads them, and plays them to the end.
 - `node tests/ai-validation.mjs`: checks the AI request packet and that AI dialogue is rejected when it claims unknown information, names a twist early, uses someone not in the scene, recycles a line from earlier in the season, or uses a blacklisted expression (uses a mocked Worker; no API key needed).
+- `node tests/feed-validation.mjs`: feeds deliberately broken data and failing generators through the pipeline, renders everything, and checks that nothing is blank, broken or crashing and that every problem is logged.
+- `node tests/names.mjs`: a full season with first-name, last-name, nickname, duplicate-first-name and no-last-name houseguests. Checks the display names in all generated content, full names in formal results, the 5-6-5 placements, and that saves keep the settings.
+- `node tests/profiles.mjs`: the expanded-profile cast on two seeds. Checks that profile details reach the feeds, the politics and religion rules, private disclosures, personality effects, romance settings, empty profiles, that different seeds give different conversations, and that politics and religion don't change game decisions.
 - `node tests/dialogue-uniqueness.mjs 3 --report=uniqueness.md`: plays three complete seasons on different seeds and audits every houseguest line in the record from scratch. It fails on any exact duplicate, repeated expression, near-copy or blacklisted phrase, and writes a report with the location of each (week, day, feed/Diary Room/episode, speaker), the documented exceptions, and examples the registry stopped during generation.
 
 Nomination motives live in `js/game/motives.js`: each HOH's private reason (personal, strategic, alliance or situational) is chosen from the real game record, and the public speech follows the HOH's style. It can differ from the private reason (pawns are told they are pawns), but it never contradicts it. The feeds' story ledger (`js/social/ledger.js`) keeps the same situation from recurring within a few days.
@@ -107,6 +110,43 @@ Conversations wander between linked topics. People join and leave, and an opinio
 - Every feed hour from 10 AM to 4 AM gets at least one scene, except while the feeds are down for a competition, ceremony or live show (`simulateDay` in `js/social/scenes.js`).
 - Episodes below 10,000 words are filled, in order, with: unaired feed scenes, unaired Diary Rooms, the jury house, each finalist's case, relationship arcs, a week-by-week season recap and "The Road So Far" retrospectives. All of it comes from the season record. **Uniqueness takes priority over length:** nothing is repeated to reach the word count, so offline episodes can come in under 10,000 words (see the test report).
 - `node tools/sample.mjs <seed> <day>` prints a small sample for review.
+
+### Names (js/core/names.js)
+- Each houseguest has a first name, a last name, a "Goes by" choice (first name, last name or nickname) and an optional nickname. The id is always their identity; names are presentation only, and full names stay in the data.
+- `resolveDisplayNames()` sets the display name (`nickname`). Every generator reads that one field, so a houseguest is called the same thing everywhere. If two people would be called the same thing, they get the initial of their last name ("Alex B." / "Alex C."), or a number if there's no last name. Older saves and casts are migrated without changing what anyone was called.
+- `nameOf(s, id, ctx)`:
+  - `'short'` gives the display name. It's used everywhere: Live Feeds, Diary Room, episode narration and dialogue, game pages, tables and labels.
+  - `'full'` and `'formal'` give the full name. They're used only on the cast and profile screens and for official results: evictions, the winner, the runner-up, America's Favorite and the final placements.
+
+### Final placements
+`placementGrid()` in `js/ui/pages.js` lays the results out like BrantSteele's results screen:
+- 5 / 6 / 5 for sixteen houseguests: winner to 5th, 6th to 11th, then 12th to 16th;
+- centered rows;
+- square portraits that aren't stretched;
+- three centered lines under each portrait: full name, placement, and jury votes or eviction vote.
+Other cast sizes keep five on the top and bottom rows where possible. On narrow screens the cells wrap three across in placement order.
+
+### Expanded houseguest profiles
+Everything is optional and edited in the Cast editor. The data lives in `h.profile`, `h.personality` and `h.romance`; defaults and suggestions come from `js/social/profile.js`.
+- **Basics:** age, education, background.
+- **Personality:** twelve 0–100 dimensions, plus communication style and conflict style. Blank values are derived from traits and stats, with a small personal offset.
+- **Interests:** broad interests plus custom ones you type in.
+- **Life experiences, preferences and habits, values and ambitions:** free text, one item per line, written in their own words.
+- **Politics and religion:** optional, with willingness flags.
+- **Romance:** whether they're interested at all, orientation, and crushes.
+
+How the conversation engine (`js/social/convo.js`) uses them:
+- Details you write take priority over invented ones.
+- Personality decides who starts conversations and who spends time alone. It also drives teasing, sarcasm, misread jokes, interruptions, invitations, how hot an argument gets, and how each person ends it (confronting, compromising, holding a grudge, peacemaking).
+- Insecurities and regrets are shared only with someone they're close to.
+- Politics comes up only from someone who enjoys it and is willing to share, and others can decline. Religion comes up only from someone comfortable discussing it, and nobody argues about faith.
+- Neither politics nor religion is an input to any game decision. A test changes every setting and gets the identical season.
+- People discover common interests, make promises and call them in later. The memory tracks what each person has disclosed and who knows it.
+
+### Live Feed validation (js/social/feedcheck.js)
+Every entry is validated when it's generated, when a save is loaded, and when it's displayed. Problems are repaired where possible (invalid lines or speakers dropped, participants or timestamps rebuilt) and otherwise rejected and regenerated. A generator that throws is skipped. An hour with nothing valid shows the real state of the house, never an invented conversation.
+
+A scene left with no dialogue shows as a one-line update instead of an empty expandable card. Every problem is logged with its cause in `s.feedLog`, or passed to `globalThis.__FEED_DEBUG` if that's set.
 
 ## Episodes (BB21 broadcast schedule)
 Episodes follow the real 2019 order: Premiere Part 1 (move-in, Camp Director vote, the four banished),
