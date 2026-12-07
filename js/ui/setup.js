@@ -1,7 +1,8 @@
 // Pre-season editors: cast, stats, personalities, relationships, alliances, season options.
 import { escapeHtml as e } from '../core/util.js';
 import { TRAITS, suggestTraits } from '../cast/traits.js';
-import { editableProfile, INTERESTS } from '../social/profile.js';
+import { editableProfile, INTERESTS, TOPIC_INTERESTS, PERSONALITY, COMM_STYLES, CONFLICT_STYLES, PARTIES, OUTLOOKS, LIFE_FIELDS, PREF_FIELDS, VALUE_FIELDS, personalityOf } from '../social/profile.js';
+import { splitName, fullName } from '../core/names.js';
 import { STYLES, STYLE_LABELS } from '../narrative/phrases.js';
 import { REL_TYPES } from '../social/relationships.js';
 import { placeholderPortrait, makeHouseguest } from '../cast/defaults.js';
@@ -36,7 +37,7 @@ export function castEditor(app) {
     </div>`;
   if (app.view.castLibrary) html += castLibrary(app);
   html += `<div class="grid">${cast.map(h => `<div class="hg clickable ${editing?.id === h.id ? 'selected' : ''}" data-action="editHG" data-id="${h.id}"><img src="${h.portrait}" alt="">${e(h.name)}<div class="sub" style="font-weight:normal;font-size:12px;color:#ccc">${e(h.traits.slice(0, 3).join(', '))}</div></div>`).join('')}</div>`;
-  if (editing) html += hgForm(editing);
+  if (editing) html += hgForm(editing, cast);
   return html;
 }
 
@@ -47,15 +48,19 @@ function castLibrary(app) {
     <div class="btns"><button class="btn" data-action="closeCasts">Close</button></div></div>`;
 }
 
-function hgForm(h) {
+function hgForm(h, cast = []) {
   return `<div class="form" id="hgform">
     <div class="row" style="align-items:flex-start;gap:18px">
       <div class="portrait-edit"><img src="${h.portrait}" alt=""><div class="btns" style="justify-content:flex-start">
         <label class="btn" style="display:inline-block">Upload<input type="file" accept="image/*" data-upload="${h.id}" style="display:none"></label>
         <button class="btn" data-action="resetPortrait" data-id="${h.id}">Default</button></div></div>
       <div style="flex:1;min-width:260px">
-        <div class="row"><label>Name</label><input type="text" data-field="name" value="${e(h.name)}" style="flex:1"></div>
-        <div class="row"><label>Nickname</label><input type="text" data-field="nickname" value="${e(h.nickname)}">
+        ${(() => { const nm = splitName(h); return `<div class="row"><label>First name</label><input type="text" data-field="first" value="${e(nm.first)}" style="flex:1">
+          <label>Last name</label><input type="text" data-field="last" value="${e(nm.last)}" style="flex:1"></div>
+        <div class="row"><label>Goes by</label><select data-field="displayAs">${[['first', 'First name'], ['last', 'Last name'], ['nickname', 'Nickname']].map(([v, l]) => `<option value="${v}" ${(h.displayAs || 'first') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+          <label>Nickname</label><input type="text" data-field="nick" value="${e(h.nick || '')}" placeholder="only if they go by a nickname">
+          <span class="note" id="namenote" style="margin:0">Called <b>${e(h.nickname || nm.first)}</b> in the feeds, Diary Room and episodes; <b>${e(fullName(h))}</b> for evictions and final results.</span></div>
+        <div class="row">`; })()}
           <label>Gender</label><select data-field="gender">${[['M', 'Male'], ['F', 'Female'], ['NB', 'Non-binary']].map(([v, l]) => `<option value="${v}" ${h.gender === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
         <label>Description / personality</label>
         <textarea data-field="description">${e(h.description)}</textarea>
@@ -79,6 +84,7 @@ function hgForm(h) {
     <div class="traits">${Object.keys(INTERESTS).map(k => `<label><input type="checkbox" data-interest="${k}" ${(u.interests?.length ? u.interests : pr.interests).includes(k) ? 'checked' : ''}> ${e(INTERESTS[k])}</label>`).join('')}</div>
     <label>Personal stories (one per line: topic|story in first person|depth 1–3)</label>
     <textarea data-field="profile.stories" placeholder="${e(pr.stories.join('\n'))}">${e((u.stories || []).join('\n'))}</textarea>`; })()}
+    ${expandedProfile(h, cast)}
     <h3>Game priorities and romance</h3>
     <div class="row"><label>Strategic priority</label><select data-field="priority" style="flex:1"><option value="">Automatic (from traits)</option>${Object.entries(PRIORITIES).map(([k, l]) => `<option value="${k}" ${h.priority === k ? 'selected' : ''}>${e(l)}</option>`).join('')}</select></div>
     <div class="row"><label>Attracted to</label>${Object.entries(ATTRACT_LABELS).map(([k, l]) => `<label><input type="checkbox" data-attract="${k}" ${(h.romance?.attractedTo || (h.gender === 'M' ? ['F'] : h.gender === 'F' ? ['M'] : ['M', 'F', 'NB'])).includes(k) ? 'checked' : ''}> ${e(l)}</label>`).join(' ')}
@@ -96,6 +102,62 @@ function hgForm(h) {
       <button class="btn danger" data-action="removeHG" data-id="${h.id}">Remove Houseguest</button>
       <button class="btn" data-action="closeEdit">Done</button>
     </div></div>`;
+}
+
+// The expanded profile: every field optional. Free-text fields take several items, one per line
+// (or separated by semicolons); write them the way the houseguest would say them.
+function expandedProfile(h, cast) {
+  const u = h.profile || {}, P = personalityOf({ ...h, personality: {} }), me = h.personality || {};
+  const txt = (k, label, ph = '') => `<div class="row"><label style="min-width:150px">${e(label)}</label><input type="text" data-field="profile.${k}" value="${e(u[k] ?? '')}" placeholder="${e(ph)}" style="flex:1"></div>`;
+  const area = (k, label) => `<label>${e(label)}</label><textarea data-field="profile.${k}" rows="2" placeholder="one per line, in their own words">${e(u[k] ?? '')}</textarea>`;
+  const chk = (path, label, on) => `<label><input type="checkbox" data-bool="${path}" ${on ? 'checked' : ''}> ${e(label)}</label>`;
+  const sel = (path, opts, cur) => `<select data-field="${path}">${Object.entries(opts).map(([v, l]) => `<option value="${v}" ${(cur || '') === v ? 'selected' : ''}>${e(l)}</option>`).join('')}</select>`;
+  const pol = u.politics || {}, rel = u.religion || {}, rom = h.romance || {};
+  return `
+    <details class="pform"><summary>Basic information</summary>
+      <div class="row"><label>Age</label><input type="number" min="18" max="99" data-field="profile.age" value="${e(u.age ?? '')}">
+        <label>Education</label><input type="text" data-field="profile.education" value="${e(u.education ?? '')}" style="flex:1"></div>
+      ${area('background', LIFE_FIELDS.background)}
+    </details>
+    <details class="pform"><summary>Personality</summary>
+      <p class="note">Leave a value blank to use the one suggested from their traits (shown in grey). These shape how they talk, joke, argue and make up — not who they ally with.</p>
+      <div class="pgrid">${Object.entries(PERSONALITY).map(([k, l]) => `<div class="stat"><label>${e(l)}</label><input type="number" min="0" max="100" data-field="personality.${k}" value="${e(me[k] ?? '')}" placeholder="${P[k]}"></div>`).join('')}</div>
+      <div class="row"><label>Communication style</label>${sel('personality.communication', { '': `Automatic (${COMM_STYLES[P.communication]})`, ...COMM_STYLES }, me.communication)}
+        <label>Conflict style</label>${sel('personality.conflict', { '': `Automatic (${CONFLICT_STYLES[P.conflict]})`, ...CONFLICT_STYLES }, me.conflict)}</div>
+    </details>
+    <details class="pform"><summary>Interests &amp; hobbies</summary>
+      <div class="traits">${Object.entries(TOPIC_INTERESTS).map(([k, l]) => `<label><input type="checkbox" data-topic="${k}" ${(u.topics || []).includes(k) ? 'checked' : ''}> ${e(l)}</label>`).join('')}</div>
+      ${txt('customInterests', 'Other interests', 'e.g. thrifting; birdwatching; fantasy football')}
+    </details>
+    <details class="pform"><summary>Background &amp; life experiences</summary>
+      ${Object.entries(LIFE_FIELDS).filter(([k]) => k !== 'background').map(([k, l]) => area(k, l)).join('')}
+    </details>
+    <details class="pform"><summary>Preferences &amp; habits</summary>
+      ${Object.entries(PREF_FIELDS).map(([k, l]) => txt(k, l)).join('')}
+    </details>
+    <details class="pform"><summary>Values &amp; ambitions</summary>
+      ${Object.entries(VALUE_FIELDS).map(([k, l]) => txt(k, l)).join('')}
+      <p class="note">Fears, insecurities and regrets are private: they only come up with people they've grown close to, and in the Diary Room.</p>
+    </details>
+    <details class="pform"><summary>Politics (optional)</summary>
+      <div class="row"><label>Affiliation</label>${sel('profile.politics.party', PARTIES, pol.party)}<label>Outlook</label>${sel('profile.politics.outlook', OUTLOOKS, pol.outlook)}</div>
+      <div class="row"><label>In their words</label><input type="text" data-field="profile.politics.views" value="${e(pol.views ?? '')}" placeholder="optional, e.g. what matters most to them" style="flex:1"></div>
+      <div class="row">${chk('profile.politics.enjoys', 'Enjoys talking politics', pol.enjoys)} ${chk('profile.politics.discloses', 'Comfortable sharing their views', pol.discloses)}</div>
+      <p class="note">Politics never decides personality, alliances, votes or strategy. It only comes up in conversation, and only with people willing to talk about it.</p>
+    </details>
+    <details class="pform"><summary>Religion &amp; beliefs (optional)</summary>
+      <div class="row"><label>Tradition</label><input type="text" list="religions" data-field="profile.religion.tradition" value="${e(rel.tradition ?? '')}" placeholder="e.g. Catholic, Jewish, Muslim, none, agnostic, prefers not to say" style="flex:1">
+        <label>Denomination</label><input type="text" data-field="profile.religion.denomination" value="${e(rel.denomination ?? '')}"></div>
+      <datalist id="religions">${['Christian', 'Catholic', 'Baptist', 'Methodist', 'Lutheran', 'Orthodox Christian', 'Latter-day Saint', 'Jewish', 'Muslim', 'Hindu', 'Buddhist', 'Sikh', 'spiritual but not religious', 'agnostic', 'atheist', 'none', 'undisclosed'].map(x => `<option value="${x}">`).join('')}</datalist>
+      <div class="row">${chk('profile.religion.practicing', 'Actively practices', rel.practicing)} ${chk('profile.religion.spiritual', 'Spiritual but not religious', rel.spiritual)} ${chk('profile.religion.comfortable', 'Comfortable discussing it', rel.comfortable)}</div>
+      <p class="note">Beliefs never decide behavior, relationships or game decisions; they come up only when the houseguest is comfortable discussing them.</p>
+    </details>
+    <details class="pform"><summary>Romance</summary>
+      <div class="row">${chk('romance.interested', 'Interested in romance in the house', rom.interested !== false)}
+        <label>Orientation (optional)</label><input type="text" data-field="romance.orientation" value="${e(rom.orientation ?? '')}" placeholder="only if they choose to share"></div>
+      <p class="note">Attraction uses "Attracted to" above. Friendship and closeness are never treated as romance. Tick anyone they're drawn to:</p>
+      <div class="traits">${cast.filter(o => o.id !== h.id).map(o => `<label><input type="checkbox" data-crush="${o.id}" ${(rom.crushOn || []).includes(o.id) ? 'checked' : ''}> ${e(o.nickname)}</label>`).join('')}</div>
+    </details>`;
 }
 
 export function relationshipEditor(app) {
