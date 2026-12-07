@@ -1,9 +1,10 @@
 // Screens: Live Feeds, Episodes (with Diary Room), Popularity, Odds.
 import { escapeHtml as e, ordinal } from '../core/util.js';
 import { timeline } from '../game/continuity.js';
+import { validateEntry, logFeedProblem } from '../social/feedcheck.js';
 
 const nk = (s, id) => e(s.cast[id]?.nickname ?? '?');
-const pic = (s, id) => `<img class="mini" src="${s.cast[id].portrait}" alt="" title="${e(s.cast[id].name)}">`;
+const pic = (s, id) => s.cast[id] ? `<img class="mini" src="${s.cast[id].portrait}" alt="" title="${e(s.cast[id].nickname)}">` : '';
 
 const FILTERS = {
   all: () => true,
@@ -17,7 +18,7 @@ const FILTERS = {
 const FILTER_LABELS = { all: 'Everything', updates: 'Feed updates only', game: 'Game talk', drama: 'Drama', emotional: 'Emotional', showmance: 'Showmance', social: 'Everyday life' };
 
 export function linesHtml(s, lines) {
-  return lines.map(l => l.sp ? `<div class="ln"><b>${nk(s, l.sp)}:</b> ${e(l.t)}</div>` : `<div class="ln act">(${e(l.t)})</div>`).join('');
+  return (lines || []).filter(l => l && typeof l.t === 'string' && l.t.trim()).map(l => l.sp ? `<div class="ln"><b>${nk(s, l.sp)}:</b> ${e(l.t)}</div>` : `<div class="ln act">(${e(l.t)})</div>`).join('');
 }
 
 export function feedsScreen(app) {
@@ -32,13 +33,26 @@ export function feedsScreen(app) {
   const weekTabs = weeksWithFeeds.map(w => `<span class="chip ${w === feed.week ? 'on' : ''}" data-action="feedWeek" data-week="${w}">${e(s.config.weeks[w - 1].label)}</span>`).join('');
   const dayTabs = s.feeds.filter(f => f.week === feed.week).map(f => `<span class="chip ${f.day === feed.day ? 'on' : ''}" data-action="feedDay" data-week="${f.week}" data-day="${f.day}">Day ${f.day}</span>`).join('');
   const chips = Object.keys(FILTERS).map(k => `<span class="chip ${k === filter ? 'on' : ''}" data-action="feedFilter" data-filter="${k}">${FILTER_LABELS[k]}</span>`).join('');
-  const entries = feed.entries.filter(FILTERS[filter]);
+  // Every entry is validated before display (a repaired copy; saved data is repaired on load).
+  // Anything that can't be shown is logged with its cause — never rendered as a blank card.
+  const valid = [];
+  for (const raw of feed.entries || []) {
+    const { entry, problems } = validateEntry(s, raw, { day: feed.day, mutate: false });
+    if (!entry) { logFeedProblem(s, { day: feed.day, time: raw?.time, type: raw?.type, problems, action: 'not displayed' }); continue; }
+    valid.push(entry);
+  }
+  const entries = valid.filter(FILTERS[filter]);
   const aiCount = feed.entries.filter(x => x.aiLines).length;
   const aiBar = s.settings.aiEndpoint
     ? `<div class="btns"><button class="btn" data-action="aiDay" data-day="${feed.day}">${aiCount ? `Rewrite the rest with AI (${aiCount}/${feed.entries.length} done)` : 'Rewrite this day\'s dialogue with AI'}</button>${aiCount ? `<button class="btn" data-action="toggleOriginal">${v.showOriginal ? 'Show AI dialogue' : 'Show simulated dialogue'}</button>` : ''}</div>${app.aiStatus ? `<p class="msg">${e(app.aiStatus)}</p>` : ''}`
     : `<p class="note">Dialogue is written by the built-in personality engine. To have an AI model rewrite it, add your AI endpoint in Advanced Options.</p>`;
   const list = entries.map(x => {
     const lines = (showAi && x.aiLines ? x.aiLines : x.lines).filter(l => !(l.sp === null && l.t === x.summary));
+        if (!lines.length) {
+      // Nothing beyond the summary: a one-line feed update, not an empty expandable card.
+      const cls1 = x.type === 'update' ? (x.kind === 'event' ? 'hl-event' : x.kind === 'routine' ? 'hl-routine' : 'hl-game') : 'hl-scene';
+      return `<div class="feed ${cls1} compact"><span class="ftime">${e(x.time)} BBT</span> – <span class="fsum">${e(x.summary)}</span></div>`;
+    }
     const tl = timeline(s);
     const cb = (x.who || []).filter(id => tl.comebackFrom[id] !== undefined && feed.day >= tl.comebackFrom[id] && feed.day < (tl.comebackUntil[id] ?? Infinity));
     const tag = x.drama >= 3 ? '<span class="badge hot">big moment</span>' : '';
@@ -69,14 +83,18 @@ export function episodesScreen(app) {
     if (g.k === 'host') return `<p class="narr"><b>JULIE:</b> ${e(g.text)}</p>`;
     if (g.k === 'dr') {
       const d = typeof g.ref === 'number' ? s.diaries[g.ref] : null;
-      const lines = d?.aiLines || g.lines;
-      return `<div class="dr"><div class="drlabel">${g.intro ? 'MEET THE HOUSEGUEST' : g.archive ? 'DIARY ROOM · ' + e(g.archive.toUpperCase()) : g.deliberation ? 'DIARY ROOM · THE DELIBERATION' : 'DIARY ROOM'}</div>${pic(s, g.id)} <b>${e(s.cast[g.id].name)}</b>${lines.map(t => `<p>"${e(t)}"</p>`).join('')}</div>`;
+      const lines = (d?.aiLines?.length ? d.aiLines : g.lines || []).filter(t => typeof t === 'string' && t.trim());
+      if (!lines.length || !s.cast[g.id]) return '';
+      return `<div class="dr"><div class="drlabel">${g.intro ? 'MEET THE HOUSEGUEST' : g.archive ? 'DIARY ROOM · ' + e(g.archive.toUpperCase()) : g.deliberation ? 'DIARY ROOM · THE DELIBERATION' : 'DIARY ROOM'}</div>${pic(s, g.id)} <b>${nk(s, g.id)}</b>${lines.map(t => `<p>"${e(t)}"</p>`).join('')}</div>`;
     }
+    if (g.k === 'event' && !g.text && !(g.paras || []).length && !(g.lines || []).length) return '';
     if (g.k === 'event') return `<div class="evt"><div class="evtitle">${e(g.title)}</div>${g.text ? `<p>${e(g.text)}</p>` : ''}${(g.paras || []).map(p => `<p>${e(p)}</p>`).join('')}${g.lines ? linesHtml(s, g.lines) : ''}</div>`;
     if (g.k === 'scene') {
       const f = g.ref ? s.feeds.find(x => x.day === g.ref.day) : null;
       const entry = f?.entries[g.ref.i];
-      const lines = (entry?.aiLines || g.lines || entry?.lines || []).filter(l => !(l.sp === null && l.t === g.summary));
+      const ai = entry?.aiLines?.some?.(l => l && l.sp) ? entry.aiLines : null;
+      const lines = (ai || g.lines || entry?.lines || []).filter(l => l && !(l.sp === null && l.t === g.summary));
+      if (!g.summary && !lines.length) return '';
       return `<div class="scene"><div class="stime">${g.day ? 'Day ' + g.day + ' · ' : ''}${e(g.time || '')}${g.where ? ' · ' + e(g.where) : ''}</div><p class="ssum">${e(g.summary)}</p>${linesHtml(s, lines)}</div>`;
     }
     return '';
@@ -102,7 +120,7 @@ export function popularityScreen(app) {
     const d = pv == null ? null : sc - pv;
     const pr = prevRank ? prevRank.indexOf(id) + 1 : null;
     const st = s.hg[id].status;
-    return `<tr><td class="num">${r + 1}${pr ? ` <span class="note" style="margin:0">(${pr})</span>` : ''}</td><td><img src="${s.cast[id].portrait}">${e(s.cast[id].name)}${st !== 'active' && st !== 'winner' && st !== 'runnerup' ? ` <span class="badge">${st === 'comeback' ? 'Camp Comeback' : 'out'}</span>` : ''}</td><td class="num">${sc}</td><td class="num">${pv ?? '—'}</td><td class="num ${d > 0 ? 'up' : d < 0 ? 'down' : ''}">${d == null ? '—' : (d > 0 ? '▲ +' : d < 0 ? '▼ ' : '') + d}</td><td><span class="bar" style="width:${sc * 1.6}px"></span></td></tr>`;
+    return `<tr><td class="num">${r + 1}${pr ? ` <span class="note" style="margin:0">(${pr})</span>` : ''}</td><td><img src="${s.cast[id].portrait}">${nk(s, id)}${st !== 'active' && st !== 'winner' && st !== 'runnerup' ? ` <span class="badge">${st === 'comeback' ? 'Camp Comeback' : 'out'}</span>` : ''}</td><td class="num">${sc}</td><td class="num">${pv ?? '—'}</td><td class="num ${d > 0 ? 'up' : d < 0 ? 'down' : ''}">${d == null ? '—' : (d > 0 ? '▲ +' : d < 0 ? '▼ ' : '') + d}</td><td><span class="bar" style="width:${sc * 1.6}px"></span></td></tr>`;
   }).join('');
   const events = (s.popEvents || []).filter(x => x.week === cur.week).sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta)).slice(0, 10);
   return `<p class="desc">How viewers feel about each houseguest, measured weekly. Popularity comes from what people actually do on the feeds and in the game — likable moments, humor, kindness, fights, lies, betrayals, underdog moments — not just from winning.</p>
@@ -124,7 +142,7 @@ export function oddsScreen(app) {
   const cards = ids.map(id => {
     const o = cur.odds[id];
     const bars = FACTOR_LABELS.map(([k, l]) => `<div class="fbar"><span>${l}</span><span class="track"><span class="fill ${k === 'risk' || k === 'threat' ? 'warn' : ''}" style="width:${o.factors[k]}%"></span></span><span class="num">${o.factors[k]}</span></div>`).join('');
-    return `<div class="oddscard"><div class="oc-head"><img src="${s.cast[id].portrait}"><div><div class="oc-name">${e(s.cast[id].name)}</div><div class="oc-tier tier-${o.tier.replace(/\s/g, '')}">${e(o.tier)}</div></div><div class="oc-pct">${Math.round(o.p * 100)}%</div></div>${bars}<p class="oc-text">${e(o.text)}</p></div>`;
+    return `<div class="oddscard"><div class="oc-head"><img src="${s.cast[id].portrait}"><div><div class="oc-name">${nk(s, id)}</div><div class="oc-tier tier-${o.tier.replace(/\s/g, '')}">${e(o.tier)}</div></div><div class="oc-pct">${Math.round(o.p * 100)}%</div></div>${bars}<p class="oc-text">${e(o.text)}</p></div>`;
   }).join('');
   return `<p class="desc">After every eviction, the engine plays out the rest of the season ${cur.sims} times from the exact current state — relationships, alliances, grudges, secret powers and competition ability — and counts who wins. The breakdown explains why.</p>
     <div class="chips">${tabs}</div><div class="oddsgrid">${cards}</div>`;
