@@ -470,7 +470,7 @@ export function diarySession(s, rng, id, moment, extra = {}) {
     if (!y) return;
     registerLine(s, y, p); lines.push(y);
   });
-  return { id, uid, refs, week: s.weekIndex, day: ws.day, moment, lines };
+  return { id, uid, refs, week: s.weekIndex, day: ws.day, moment, lines: lines.map(t => t.replace(/(\b[A-Z])\.\.(?!\.)/g, '$1.')) };
 }
 
 export function recordDiary(s, rng, id, moment, extra) {
