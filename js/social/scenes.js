@@ -25,6 +25,8 @@ import { freshRng, repetitive, remember, noteRejected, pruneMemory, staleLine, d
 import { freshenEntry } from './variety.js';
 import { openConflicts } from './conflicts.js';
 import { conversation, groupTalk, inventedActivity } from './convo.js';
+import { validateEntry, logFeedProblem, houseStateEntry } from './feedcheck.js';
+import { purgeScope } from '../narrative/registry.js';
 
 const n = (s, id) => s.cast[id].nickname;
 const mutual = (s, a, b) => Math.min(getRel(s, a, b).aff, getRel(s, b, a).aff);
@@ -97,7 +99,7 @@ function context(s, day) {
 
 // --------------------------------------------------------------------------
 // Scene implementations. Each returns an entry or null if it can't happen right now.
-const SCENES = {};
+export const SCENES = {};
 SCENES.convo = (s, ctx, rng, slot) => conversation(s, rng, ctx, slot);
 SCENES.groupTalk = (s, ctx, rng, slot) => groupTalk(s, rng, ctx, slot);
 SCENES.invented = (s, ctx, rng, slot) => inventedActivity(s, rng, ctx, slot);
@@ -817,6 +819,12 @@ export function simulateDay(s, rng0, day) {
   s._simDay = day;
   try { return simulateDayInner(s, rng0, day); } finally { delete s._simDay; }
 }
+// A scene generator that throws is logged and skipped; the loop tries another scene.
+function safeGen(s, kind, ctx, rng, slot, day) {
+  try { return SCENES[kind](s, ctx, rng, slot); }
+  catch (err) { logFeedProblem(s, { day, type: kind, problems: ['generator failed: ' + (err?.message || err)], action: 'skipped' }); return null; }
+}
+
 function simulateDayInner(s, rng0, day) {
   const ctx = context(s, day);
   if (ctx.people.length < 2) return;
@@ -827,6 +835,11 @@ function simulateDayInner(s, rng0, day) {
   // twist or unknown secret may be mentioned, and it may not repeat earlier feeds. Rejected
   // entries never reach the feeds (the loop below generates replacements).
   const accept = (e) => {
+    // Structure first: a broken scene object (no content, bad ids, broken text) is logged and
+    // rejected here, and the loop generates a replacement.
+    const pre = validateEntry(s, e, { day });
+    if (!pre.entry) { logFeedProblem(s, { day, type: e?.type, problems: pre.problems, action: 'rejected at generation' }); noteRejected(s, 'invalid scene: ' + pre.problems[0]); return false; }
+    if (pre.problems.length) logFeedProblem(s, { day, type: e.type, problems: pre.problems, action: 'repaired at generation' });
     const bad = validateFeedEntry(s, e, day);
     if (bad.length) { noteRejected(s, bad[0]); return false; }
     // Lines the house has said recently are re-worded (same meaning, same people) before checking.
@@ -835,6 +848,13 @@ function simulateDayInner(s, rng0, day) {
     if (rep) { noteRejected(s, rep); return false; }
     // Season-wide dialogue registry: every line is checked before the scene is accepted.
     if (!claimEntry(s, rng, e, day)) { noteRejected(s, 'nothing new to say'); return false; }
+    // After the gate: anything with no dialogue left is a one-line update (e.compact), never an
+    // empty card.
+    if (!validateEntry(s, e, { day }).entry) { purgeScope(s, `pend:${e.uid}`); logFeedProblem(s, { day, type: e.type, problems: ['empty after the uniqueness gate'], action: 'rejected' }); return false; }
+    // Cutting a stale sentence can change what a line claims ("Cole told me X" -> "X"), so the
+    // continuity checks run again on what is left.
+    const bad2 = validateFeedEntry(s, e, day);
+    if (bad2.length) { purgeScope(s, `pend:${e.uid}`); noteRejected(s, bad2[0]); return false; }
     remember(s, e, day);
     entries.push(e);
     recordScene(s, e, day);
@@ -870,7 +890,7 @@ function simulateDayInner(s, rng0, day) {
     const type = rng.weighted(keys, k => w[k]);
     ctx.sad = ctx.people.filter(id => s.memory[id].mood < -30);
     ctx.slotName = slot.name;
-    const e = SCENES[type](s, ctx, rng, slot.name);
+    const e = safeGen(s, type, ctx, rng, slot.name, day);
     if (!e) continue;
     // One scene of a kind per pair per day — except a small late-game house, where the same few
     // people do spend the whole day talking (each reminiscence covers different moments).
@@ -908,10 +928,16 @@ function simulateDayInner(s, rng0, day) {
       ctx.sad = ctx.people.filter(id => s.memory[id].mood < -30);
       const kind = tries < 4 ? 'convo' : tries < 8 ? 'life' : rng.pick(['invented', 'smalltalk', 'cooking', 'hangout', 'lateNightTalk', 'joke', 'workout', 'chores']);
       if (kind === 'lateNightTalk' && h < 22) continue;
-      const e = SCENES[kind](s, ctx, rng, slot.name);
+      const e = safeGen(s, kind, ctx, rng, slot.name, day);
       if (!e) continue;
       e.hour = rng.float(h + 0.02, h + 0.98);
       if (accept(e)) break;
+    }
+    // Generation kept failing for this hour: show the real state of the house instead (never an
+    // invented conversation or game event).
+    if (!entries.some(e => e.hour >= h && e.hour < h + 1)) {
+      logFeedProblem(s, { day, time: `${h % 24}:00`, problems: ['no valid scene generated for this hour'], action: 'house-state fallback' });
+      entries.push(houseStateEntry(s, rng, day, rng.float(h + 0.05, h + 0.9), ctx.people));
     }
   }
   entries.sort((a, b) => a.hour - b.hour);
