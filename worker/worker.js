@@ -15,7 +15,9 @@ The simulation has ALREADY decided what happens in this scene. You are given:
 - "relationships": how each pair actually relates (fun friends, confidants, strategic allies, romance, betrayed, rivals).
 - "knows": the facts each person knows. A person may only state facts listed for them.
 - "recentlyDiscussed": what these people already talked about in the last few days. Do not repeat those conversations; move on from them.
+- "alreadySaid": sentences these people have already said this season. Never reuse any of them, their stock expressions, or the same sentence with names or synonyms swapped. Every sentence must be new; the site rejects any response that recycles dialogue from earlier in the season.
 - "referenceOnly": the simulator's placeholder lines. Do NOT copy or paraphrase them line by line — write new, natural dialogue.
+Avoid stock phrases ("it is what it is", "lift a finger", "close since Day 1", "nothing personal", "bank on it"); say the specific thing instead.
 Write it like real, unscripted live feeds: people interrupt, joke, hedge, change the subject, ramble, get emotional or awkward, and say things in their own way.
 Hard rules:
 - Only the listed participants speak. Use their "id" values exactly as "sp". Use null for short stage directions.
