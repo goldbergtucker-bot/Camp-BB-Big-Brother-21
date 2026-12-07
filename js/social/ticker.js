@@ -32,15 +32,18 @@ function eventMarkers(s, rng, ctx) {
   const cuts = [];
   let eventEnd = null;
   const mark = (h) => { eventEnd = eventEnd === null ? h : Math.min(eventEnd, h); };
+  // Events on the same day happen in order: each one starts after the previous one ends.
+  let floor = 9.5;
+  const after = (h) => Math.max(h, floor + 0.3 + rng.float(0, 0.5));
   for (const pg of ctx.todaysAll) {
     const d = pg.data;
     if (pg.type === 'competition' && d.result) {
       const comp = s.config.competitions[d.comp];
       const r = d.result, w = r.winner;
       const endur = ['endurance', 'pairs-endurance'].includes(comp?.format);
-      const down = endur ? rng.float(16, 18.5) : rng.float(11, 14.5);
+      const down = after(endur ? rng.float(16, 18.5) : rng.float(11, 14.5));
       const hrs = endur ? rng.float(2.5, 5) : rng.float(2, 6.5);
-      const back = down + hrs;
+      const back = down + hrs; floor = back;
       const label = pg.title === 'HoH Competition' ? 'HOH competition' : pg.title === 'PoV Competition' ? 'Veto competition' : pg.title;
       out.push(upd('event', [], `Feeds cut to the fish as the ${label} gets underway${comp ? ` ("${comp.name}")` : ''}.`, [A(`Big Brother: "Houseguests, please make your way to the ${endur ? 'backyard' : 'living room'}."`)], down, { drama: 0.5 }));
       const last = r.ranking[r.ranking.length - 1], second = r.ranking[1];
@@ -53,7 +56,7 @@ function eventMarkers(s, rng, ctx) {
       out.push(upd('event', [w, second], txt, [L(s, rng, w, pg.title === 'PoV Competition' ? 'I needed that so bad.' : `I can't believe that just happened.`), ...(second && second !== w ? [L(s, rng, second, `I was SO close.`)] : [])], back, { drama: 2 }));
       mark(back); cuts.push([down, back]);
     } else if (pg.type === 'nominations' || pg.type === 'nightmare') {
-      const h = pg.type === 'nightmare' ? rng.float(1.5, 3) + 24 : rng.float(13.5, 16);
+      const h = pg.type === 'nightmare' ? Math.max(rng.float(1.5, 3) + 24, floor + 1) : after(rng.float(13.5, 16)) + (pg.type === 'nominations' ? 0.8 : 0); if (pg.type !== 'nightmare') floor = h;
       if (pg.type === 'nightmare') {
         out.push(upd('event', [d.holder], `Alarms go off in the middle of the night. ${n(s, d.holder)} has used the Nightmare Power — ${list(d.voided.map(x => n(s, x)))} come off the block and ${n(s, d.hoh)} has to nominate ${list(d.newNominees.map(x => n(s, x)))} on the spot.`, [A('Alarms. Lights on. Everyone is called to the living room.'), L(s, rng, d.hoh, `Are you KIDDING me right now?`, { mood: 'angry' })], h, { drama: 3 }));
       } else {
@@ -65,11 +68,11 @@ function eventMarkers(s, rng, ctx) {
       }
       mark(h);
     } else if (pg.type === 'vetoSelections') {
-      const h = rng.float(10.5, 12.5);
+      const h = after(rng.float(10.5, 12.5)); floor = h;
       out.push(upd('event', d.players, `Veto players are picked: ${list(d.players.map(x => n(s, x)))}.${d.draws?.length ? ` ${d.draws.map(x => `${n(s, x.drawer)} drew ${n(s, x.drawn)}`).join('; ')}.` : ''}${d.chaos ? ` Then ${n(s, d.chaos.holder)} plays the Chaos Power and the whole draw is redone — the house is stunned.` : ''}`, [A('The house gathers in the living room for the Veto draw.')], h, { drama: d.chaos ? 2.5 : 1 }));
       mark(h);
     } else if (pg.type === 'vetoCeremony') {
-      const h = rng.float(11.5, 13.5);
+      const h = after(rng.float(11.5, 13.5)) + 0.7; floor = h;
       cuts.push([h - 0.7, h]);
       out.push(upd('event', [d.holder], `Feeds cut for the Veto meeting.`, [A('Feeds go to the fish.')], h - 0.7, { drama: 0.5 }));
       out.push(upd('event', [d.holder, d.replacement, d.decision.on].filter(Boolean), `Feeds return. ${n(s, d.holder)} ${d.decision.use ? `used the Veto on ${d.decision.on === d.holder ? pr(s, d.holder, 3) : n(s, d.decision.on)}` : 'did not use the Veto'}.${d.replacement ? ` ${n(s, d.chooser)} named ${n(s, d.replacement)} as the replacement nominee${d.backdoor ? ' — the backdoor worked' : ''}.` : ''}${d.panic ? ` ${n(s, d.panic.holder)} secretly turned it into the Diamond Veto first.` : ''} Final nominees: ${list((d.finalNominees || d.nominees).map(x => n(s, x)))}.`, d.replacement ? [L(s, rng, d.replacement, `I'm fine. I'm FINE.`, { mood: 'angry' })] : [L(s, rng, d.holder, `Nothing changes. That's the meeting.`)], h, { drama: d.replacement ? 3 : 1.5 }));
