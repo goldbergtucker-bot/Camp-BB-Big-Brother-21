@@ -10,6 +10,9 @@ import { bond, classify } from '../social/bonds.js';
 import { openConflicts } from '../social/conflicts.js';
 import { styleOf } from './phrases.js';
 import { validateDiary } from '../game/continuity.js';
+import { recallEntry, relationshipNote, relationshipNotes, grievanceNote, voiceLength } from './recall.js';
+import { caseAgainst, voicedReason } from '../game/case.js';
+import { currentPlan, momentsBetween, memoryOf, bestMemory } from '../social/history.js';
 
 const n = (s, id) => s.cast[id].nickname;
 const listNames = (a) => a.length <= 1 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
@@ -186,7 +189,37 @@ export function diarySession(s, rng, id, moment, extra = {}) {
   const style = styleOf(s.cast[id]);
   const out = [];
   s._drSession = new Set();
-  const add = (t) => { if (t && !/\bnull\b/.test(t)) out.push(t); };
+  // No sentence is ever said twice by the same houseguest in the season (names don't count as
+  // a difference: "Kayla and I check in" and "Tessa and I check in" are the same sentence).
+  const said0 = ((s.drSaid ||= {})[id] ||= []);
+  // Also across houseguests: a sentence one person said isn't handed to another with the names
+  // swapped. (Short sentences — under six words — are exempt; people do say "I'm exhausted.")
+  const all = (s.drSaidAll ||= {});
+  // Sentences anchored to specifics (a day, a quote, a competition) can share a shape across
+  // people — two houseguests can both say what happened on Day 9 — but generic sentiment can't.
+  let raw = '';
+  const said = { includes: (k) => said0.includes(k) || (k.split(' ').length >= 6 && !/\d|"/.test(raw) && !!all[k]), push: (k) => { said0.push(k); all[k] = 1; }, get length() { return said0.length; }, splice: (...a) => said0.splice(...a) };
+  const names = Object.values(s.cast).map(c => c.nickname).filter(Boolean).sort((a, b) => b.length - a.length);
+  const norm = (x) => names.reduce((acc, nm) => acc.split(nm).join('X'), x).toLowerCase().replace(/\d+/g, 'n').replace(/[^a-z ]/g, '').replace(/\s+/g, ' ').trim();
+  const add = (t) => {
+    if (Array.isArray(t)) { t.forEach(add); return; }
+    if (t && t.alt) { const pick = t.alt.filter(Boolean).find(x => { raw = x; return !said.includes(norm(x)) && !out.some(o => norm(o) === norm(x)); }); if (pick) { out.push(pick); said.push(norm(pick)); } return; }
+    if (!t || /\bnull\b|\bundefined\b/.test(t)) return;
+    const k = norm(t); raw = t;
+    if (said.includes(k) || out.some(o => norm(o) === k)) return;
+    out.push(t); said.push(k);
+  };
+  const day = s.socialDay || ws.day || 1;
+  // A recalled scene is one unit: if its opening can't be said (already said this season), the
+  // rest of it would have no context, so the whole unit is skipped.
+  const addUnit = (arr) => {
+    if (!arr || !arr.length) return;
+    const before = out.length;
+    add(arr[0]);
+    if (out.length === before) return;
+    for (const x of arr.slice(1)) add(x);
+  };
+  const mentions = (id2) => out.some(l => l.includes(n(s, id2)));
 
   // 1) The moment itself
   switch (moment) {
@@ -195,14 +228,16 @@ export function diarySession(s, rng, id, moment, extra = {}) {
       // The real reasons — the same motives the ceremony was built from (js/game/motives.js).
       const plan = extra.plan, motives = extra.motives || {};
       if (plan?.backdoor) add(fresh(s, rng, id, [`Here's the secret: neither of my nominees is my target. If the Veto gets used, ${n(s, plan.target)} goes up.`, `My nominees are pawns. The person I actually want out is ${n(s, plan.target)}, and ${n(s, plan.target)} has no idea.`]));
-      if (plan?.motive?.priv && plan.backdoor) add(plan.motive.priv);
+      if (plan?.motive?.priv && plan.backdoor) out.push(plan.motive.priv);
       for (const x of Object.keys(motives)) {
         const m = motives[x];
         if (!m?.priv || !s.cast[x]) continue;
-        if (m.role === 'target' && !plan?.backdoor) add(fresh(s, rng, id, [`${n(s, x)} is my target.`, `The one I want gone is ${n(s, x)}.`, `${n(s, x)} is going home if I have anything to say about it.`]) + ' ' + m.priv);
-        else add(m.priv);
+        // The decision itself is always said, even if the reason was said before.
+        if (m.role === 'target' && !plan?.backdoor) out.push((fresh(s, rng, id, [`${n(s, x)} is my target.`, `The one I want gone is ${n(s, x)}.`, `${n(s, x)} is going home if I have anything to say about it.`]) || `${n(s, x)} is my target.`) + ' ' + m.priv);
+        else out.push(m.priv);
         if (m.hidden) add(fresh(s, rng, id, [`I told ${n(s, x)} it wasn't personal. It was.`, `Out there I said "strategic." In here? It's personal, and ${n(s, x)} knows why.`, `I'm not going to say the real reason to ${n(s, x)}'s face. Not this week.`]));
       }
+      for (const line of (plan?.motive?.story || []).slice(0, 3)) add(line);
       const friend = (extra.nominees || []).find(x => getRel(s, id, x).aff > 30 && motives[x]?.role !== 'target');
       if (friend) add(`Putting ${n(s, friend)} up hurt. ${bond(s, id, friend).intimacy > 30 ? `${n(s, friend)} has told me things I'll never repeat to anyone, and I just put ${n(s, friend)} on the block.` : `I hope ${n(s, friend)} understands.`}`);
       break;
@@ -260,10 +295,52 @@ export function diarySession(s, rng, id, moment, extra = {}) {
       const others = act.slice().sort((a, b) => (getRel(s, id, b).aff + bond(s, id, b).strategic) - (getRel(s, id, a).aff + bond(s, id, a).strategic));
       for (const x of others) {
         const k = classify(s, id, x).kind;
-        add(['rival', 'wounded'].includes(k) || getRel(s, id, x).aff < 0 || openConflicts(s).some(c => (c.a === id && c.b === x)) ? distrustSentence(s, rng, id, x) : bondSentence(s, rng, id, x));
+        const neg = ['rival', 'wounded'].includes(k) || getRel(s, id, x).aff < 0 || openConflicts(s).some(c => (c.a === id && c.b === x));
+        const cs = caseAgainst(s, id, x, day)[0];
+        const vr = cs && cs.kind !== 'numbers' ? voicedReason(s, rng, id, cs) : null;
+        const opts = neg ? [grievanceNote(s, rng, id, x, day), ...(vr ? [vr.t, ...vr.alts] : [])] : [...relationshipNotes(s, rng, id, x, day), ...(vr && getRel(s, id, x).aff < 30 ? [vr.t, ...vr.alts] : [])];
+        add({ alt: opts.filter(Boolean).map(line => `${n(s, x)}: ${line}`) });
       }
       const f2 = others[0], tgt = others[others.length - 1];
       if (f2 && tgt && f2 !== tgt) add(fresh(s, rng, id, [`If I could pick my final two today, it's ${n(s, f2)}. And if I win the next HOH, ${n(s, tgt)} goes up.`, `${n(s, f2)} at the end with me. ${n(s, tgt)} out the door first.`, `Top of my list: ${n(s, f2)}. Bottom: ${n(s, tgt)}. That's honest.`]));
+      return { id, week: s.weekIndex, day: ws.day, moment, lines: out };
+    }
+    case 'arc': {
+      // One relationship across the whole season: the first real moment, what changed it, and now.
+      const y = extra.about, Y = n(s, y);
+      const evs = (s.hist?.events || []).filter(e => e.who.includes(id) && e.who.includes(y) || (e.actor === y && e.subject === id) || (e.actor === id && e.subject === y));
+      const firstPos = evs.find(e => e.tone === 'pos' && memoryOf(s, e, id, y));
+      if (firstPos) add({ alt: [`${Y} and me? It started on Day ${firstPos.day}. ${cap(memoryOf(s, firstPos, id, y))}.`, `With ${Y}, I always go back to Day ${firstPos.day}: ${memoryOf(s, firstPos, id, y).replace(/ on Day \d+$/, '')}.`] });
+      const nomBy = s.pages.filter(p => p.type === 'nominations' && p.data.hoh === y && (p.data.finalNominees || p.data.nominees || []).includes(id)).pop();
+      const nomTo = s.pages.filter(p => p.type === 'nominations' && p.data.hoh === id && (p.data.finalNominees || p.data.nominees || []).includes(y)).pop();
+      if (nomBy) add(`Then Week ${nomBy.week}, ${Y} put me on the block.${getRel(s, id, y).aff > 20 ? ' We got past it. Mostly.' : ' I never really got past it.'}`);
+      if (nomTo) add(`And in Week ${nomTo.week}, I put ${Y} up. ${getRel(s, y, id).aff > 20 ? `${Y} forgave me faster than I deserved.` : `${Y} hasn't forgotten.`}`);
+      const fight = (s.conflicts || []).find(c => (c.a === id && c.b === y) || (c.a === y && c.b === id));
+      if (fight) add(fight.a === id ? `Day ${fight.startedDay} is the one I can't shake: ${Y} ${fight.aSays}.` : `${Y} has been angry at me since Day ${fight.startedDay}, and honestly, I get it.`);
+      const lastPos = evs.filter(e => e.tone === 'pos' && memoryOf(s, e, id, y)).pop();
+      if (lastPos && lastPos !== firstPos) add({ alt: [`Most recently? ${cap(memoryOf(s, lastPos, id, y))}.`, `And just the other day: ${memoryOf(s, lastPos, id, y)}.`] });
+      const c = caseAgainst(s, id, y)[0];
+      add(getRel(s, id, y).aff > 40 ? `Now? I'd love to sit next to ${Y} at the end. I just don't know if I can beat ${Y} there.` : c && c.kind !== 'numbers' ? { alt: [c.first, ...(c.alts || [])].map(f => `Now? ${f}`) } : `Now? ${Y} is in my way, and that's all it is.`);
+      return { id, week: s.weekIndex, day: ws.day, moment, lines: out };
+    }
+    case 'resume': {
+      // Their case for winning, from their actual record — and how they think each juror sees them.
+      const T = (x) => n(s, x);
+      const comps = s.pages.filter(p => p.type === 'competition' && p.data?.result?.winner === id);
+      const label = (p) => `the Week ${p.week} ${(p.data.heading || p.title).replace('HoH', 'HOH').replace(' Competition', '')}${s.config.competitions?.[p.data.comp]?.name ? ` ("${s.config.competitions[p.data.comp].name}")` : ''}`;
+      if (comps.length) add({ alt: [`I won ${listNames(comps.slice(-3).map(label))}.${comps.length > 3 ? ` That's ${comps.length} wins.` : ''}`, `${comps.length === 1 ? 'One win' : `${comps.length} wins`}: ${listNames(comps.slice(-3).map(label))}. Nobody can take those away.`] });
+      else add({ alt: [`I never won a competition. I survived anyway, and that's a skill too.`, `No HOH, no Veto. I'm still here, and that has to count for something.`] });
+      const noms = s.pages.filter(p => p.type === 'nominations' && (p.data.finalNominees || p.data.nominees || []).includes(id));
+      for (const p of noms.slice(-2)) add({ alt: [`Week ${p.week}, ${T(p.data.hoh)} put me on the block, and I'm still standing.`, `I sat on the block in Week ${p.week}. ${T(p.data.hoh)} put me there. I walked off it.`] });
+      const myNoms = s.pages.filter(p => p.type === 'nominations' && p.data.hoh === id);
+      for (const p of myNoms.slice(-2)) { const ev = s.pages.find(q => q.type === 'eviction' && q.week === p.week); if (ev) add({ alt: [`When I had HOH in Week ${p.week}, ${T(ev.data.evicted)} went home. That was my move.`, `Week ${p.week} was mine: I held the key, and ${T(ev.data.evicted)} left.`] }); }
+      const jurors = Object.keys(s.hg).filter(j => s.hg[j].status === 'jury');
+      for (const j of jurors.slice(-4)) {
+        const nominated = s.pages.some(p => p.type === 'nominations' && p.data.hoh === id && (p.data.finalNominees || p.data.nominees || []).includes(j));
+        const mem = bestMemory(s, id, j, 999);
+        if (nominated) add({ alt: [`${T(j)} won't vote for me. I nominated ${T(j)}, and ${T(j)} knows it.`, `${T(j)} is a lost vote for me. I put ${T(j)} up.`] });
+        else if (mem) add({ alt: [`${T(j)} — I think I have ${T(j)}. ${cap(memoryOf(s, mem, id, j))}.`, `On the jury, ${T(j)} is probably mine. ${cap(memoryOf(s, mem, id, j))}.`] });
+      }
       return { id, week: s.weekIndex, day: ws.day, moment, lines: out };
     }
     case 'journey': {
@@ -284,34 +361,41 @@ export function diarySession(s, rng, id, moment, extra = {}) {
     }
     case 'storyline': {
       const x = extra.about;
-      if (extra.today) add(todayLine(s, rng, id, extra.today));
-      if (x && s.cast[x]) {
+      if (extra.today) addUnit(recallEntry(s, rng, id, extra.today, day));
+      // After the scene itself: what it means for where they stand with that person.
+      if (x && s.cast[x] && (out.length === 0 || voiceLength(s, id) >= 2)) {
         const c = openConflicts(s).find(c0 => (c0.a === id && c0.b === x) || (c0.b === id && c0.a === x));
         const k = classify(s, id, x).kind;
-        add(c || ['rival', 'wounded'].includes(k) || getRel(s, id, x).aff < -10 ? distrustSentence(s, rng, id, x) : bondSentence(s, rng, id, x));
+        const cs = caseAgainst(s, id, x, day)[0];
+        const vr = cs && cs.kind !== 'numbers' ? voicedReason(s, rng, id, cs) : null;
+        if (c || ['rival', 'wounded'].includes(k) || getRel(s, id, x).aff < -10) add({ alt: [grievanceNote(s, rng, id, x, day), ...(vr ? [vr.t, ...vr.alts] : [])] });
+        else add({ alt: [...relationshipNotes(s, rng, id, x, day), ...(vr && getRel(s, id, x).aff < 35 ? [vr.t, ...vr.alts].map(v => `Game-wise, though? ${v}`) : [])] });
       }
+      if (!out.length) return { id, week: s.weekIndex, day: ws.day, moment, lines: [] };
       break;
     }
-    default:
-      if (mood < -30) add(fresh(s, rng, id, [`This week has been brutal. I'm exhausted and I miss home.`, `I'm hanging on by a thread in here.`, `I cried in the storage room today. Twice.`]));
-      else if (mood > 30) add(fresh(s, rng, id, [`I'm feeling really good about where I'm sitting right now.`, `Things are going my way, and I'm not going to jinx it.`]));
-      else add(fresh(s, rng, id, [`It's a weird week. Quiet on the outside, chaos underneath.`, `Everybody's smiling at each other, and nobody means it.`, `Days in here feel like weeks.`]));
+    default: {
+      // What actually happened to them most recently (no generic mood filler).
+      const recent = s.feeds.slice(-2).flatMap(f => f.entries.map(e => ({ e, day: f.day }))).filter(x => (x.e.who || []).includes(id) && x.e.type !== 'update').sort((a, b) => (b.e.drama || 0) - (a.e.drama || 0))[0];
+      if (recent) addUnit(recallEntry(s, rng, id, recent.e, recent.day));
+      if (!out.length && mood < -40) add(`I'm running on nothing. ${s.memory[id].mood < -60 ? 'I cried in the storage room today.' : 'This week has taken everything out of me.'}`);
+    }
   }
 
   // 2) Their read of the house — only from what they know.
   const knownPlan = s.facts.find(f => !f.retired && f.kind === 'hohPlan' && f.week === s.weekIndex && knows(f, id) && f.holder !== id && f.target !== id);
   const knownAlliance = s.facts.find(f => !f.retired && f.kind === 'alliance' && knows(f, id) && !s.alliances.find(a => a.id === f.allianceId)?.members.includes(id) && s.alliances.find(a => a.id === f.allianceId)?.active);
   if (knownPlan && rng.chance(0.8)) add(`What ${n(s, knownPlan.target)} doesn't know is that ${n(s, knownPlan.target)} is the real target this week. ${n(s, knownPlan.holder)} told me.`);
-  else if (knownAlliance && rng.chance(0.35)) { const al = s.alliances.find(a => a.id === knownAlliance.allianceId); add(`I know ${al.members.filter(m => s.hg[m]?.status === 'active').map(m => n(s, m)).join(' and ')} are working together. ${fresh(s, rng, id, ['They think nobody knows. I know.', 'They\'re not as sneaky as they think.', 'I\'ve watched them all week.', 'I\'m keeping that in my back pocket.'])}`); }
+  else if (knownAlliance && rng.chance(0.35)) { const al = s.alliances.find(a => a.id === knownAlliance.allianceId); const src = knownAlliance.knownBy[id]?.source; add(`I know ${listNames(al.members.filter(m => s.hg[m]?.status === 'active').map(m => n(s, m)))} are working together${src && s.cast[src] ? ` — ${n(s, src)} told me on Day ${knownAlliance.knownBy[id].day}` : ''}. They don't know I know.`); }
   else if (ws.hoh && ws.hoh !== id && moment === 'general') add(getRel(s, ws.hoh, id).aff > 30 ? `I think I'm safe with ${n(s, ws.hoh)} this week. I think.` : `I have no idea where I stand with ${n(s, ws.hoh)}, and that scares me.`);
 
   // 3) Trust — with the kind of bond
   const ally = act.filter(x => x !== about).sort((a, b) => (protectOf(s, id, b) + getRel(s, id, b).aff / 100) - (protectOf(s, id, a) + getRel(s, id, a).aff / 100))[0];
-  if (ally && rng.chance(0.75)) add(bondSentence(s, rng, id, ally));
+  if (ally && moment !== 'storyline' && moment !== 'nominator' && rng.chance(0.6)) add({ alt: relationshipNotes(s, rng, id, ally, day) });
 
   // 4) Distrust
   const enemy = act.filter(x => x !== about).sort((a, b) => ((s.memory[id].grudges[b] || 0) - getRel(s, id, b).aff + bond(s, id, b).betrayal) - ((s.memory[id].grudges[a] || 0) - getRel(s, id, a).aff + bond(s, id, a).betrayal))[0];
-  if (enemy && enemy !== ally && rng.chance(0.7)) add(distrustSentence(s, rng, id, enemy));
+  if (enemy && enemy !== ally && moment !== 'storyline' && moment !== 'nominator' && !mentions(enemy) && rng.chance(0.6)) add(grievanceNote(s, rng, id, enemy, day));
 
   // 5) Worry
   const show = act.find(x => classify(s, id, x).kind === 'romantic');
@@ -322,44 +406,42 @@ export function diarySession(s, rng, id, moment, extra = {}) {
     add(fresh(s, rng, id, [`I'm on the block, and I need ${Math.floor(voters / 2) + 1} votes. Right now I can count ${fr.length}.`, fr.length ? `If ${fr.slice(0, 2).join(' and ')} ${fr.length > 1 ? 'stick' : 'sticks'} with me, I might survive this.` : `I don't have a single vote I'd bet my life on.`, `Sitting on the block is the loneliest feeling in this house.`, `Everybody's nice to you when you're on the block. Nobody tells you the truth.`]));
   }
   else if (show && rng.chance(0.45)) add(fresh(s, rng, id, [`My biggest worry is that ${n(s, show)} and I are seen as a pair. Pairs go home.`, `Every time ${n(s, show)} and I sit together, I can feel the house counting.`, `If anyone splits ${n(s, show)} and me up, it'll be this week.`, `I need to stop cuddling ${n(s, show)} in the hammock in front of everybody.`]));
-  else if (threat && !['awareTarget'].includes(moment) && rng.chance(0.5)) add(fresh(s, rng, id, [`What keeps me up at night is ${n(s, threat)}.`, `I know my name has come out of ${n(s, threat)}'s mouth.`, `${n(s, threat)} is gunning for me. Everybody knows it except ${n(s, threat)}, who thinks it's a secret.`, `If ${n(s, threat)} wins HOH, I'm going up. I'd bet my life on it.`]));
-  else if (act.length <= 8 && rng.chance(0.5)) add(fresh(s, rng, id, [`Jury is here, and every move I make, I have to think about who's sitting in those chairs.`, `There are ${s.juryOrder?.length || 'a few'} people on the jury now. I can't afford to make enemies.`, `Everybody I vote out from now on gets a vote on whether I win. That's terrifying.`, `It's jury phase. Blood on your hands costs more now.`]));
+  else if (threat && !mentions(threat) && !['awareTarget'].includes(moment) && rng.chance(0.5)) { const ev = caseAgainst(s, id, threat, day).find(c => c.kind === 'targetingMe'); if (ev) add({ alt: [ev.first, ...(ev.alts || [])] }); }
 
   // 6) Strategy and next move
   const pool = act.filter(x => x !== ws.hoh);
-  const target = pool.length ? rankTargets(s, rng, id, pool)[0]?.id : null;
+  // The target they talk about is the one they've actually settled on (their plan, or the HOH's
+  // deliberation this week), so the Diary Room and the feeds never disagree.
+  const dl = ws.deliberation && ws.deliberation.hoh === id && ws.deliberation.week === s.weekIndex ? ws.deliberation.lean : null;
+  const cp = currentPlan(s, id);
+  const target = dl && pool.concat(ws.hoh === id ? act : []).includes(dl) ? dl : cp && !cp.closed && pool.includes(cp.target) ? cp.target : pool.length ? rankTargets(s, rng, id, pool)[0]?.id : null;
   const secretPower = s.powers.find(p => p.holder === id && !p.used && !p.expired && !['campDirector', 'prankster'].includes(p.type));
   if (secretPower && rng.chance(0.6)) add(`Nobody knows I'm sitting on the ${cap(secretPower.type)} Power. I just have to pick the right moment.`);
   if (target && moment !== 'nominator' && !(ws.nominees || []).length && s.weekIndex === 1) add(fresh(s, rng, id, [`It's way too early to have a target. Right now I just need people to like me.`, `My plan for now: be everyone's friend, find two people I can actually trust, and stay off the radar.`, `I'm watching who's pairing off. Pairs are dangerous, even on day one.`]));
-  else if (target && ((moment !== 'nominator' && moment !== 'storyline' && rng.chance(0.75)) || (moment === 'storyline' && !extra.today && rng.chance(0.4)) || (moment === 'storyline' && extra.today && rng.chance(0.2)))) {
-    const T = n(s, target);
-    const allyN = act.filter(x => x !== target && getRel(s, id, x).aff > 35 && getRel(s, x, target).aff < 25).map(x => n(s, x));
-    const wins = s.hg[target].record.hoh.length + s.hg[target].record.pov.length;
-    const how = s.cast[id].social.strategic > 65 ? fresh(s, rng, id, [`I need ${T} out before ${T} sees it coming — and I need it to be someone else's blood on the knife.`, `I'll plant the seed and let the house water it.`, allyN.length ? `${allyN[0]} already halfway agrees with me. I just need one more.` : null, `I'm going to whisper ${T}'s name to the right people and walk away.`, `When ${T} goes, nobody will remember it was my idea.`].filter(Boolean)) : (s.cast[id].comp.physical + s.cast[id].comp.endurance) / 2 > 65 ? fresh(s, rng, id, [`Next HOH is mine, and ${T} is going up.`, `Give me one competition. That's all I need.`, `I'm sleeping, eating and training for the next HOH. ${T} should be scared.`, `I win, ${T} goes up. It's that simple.`]) : fresh(s, rng, id, [`I just have to get the right people to see it the way I do.`, allyN.length >= 2 ? `If ${allyN[0]} and ${allyN[1]} are with me, that's enough.` : `I can't do it alone. I need numbers.`, `I'm going to be patient. My moment will come.`, `I'm not making a move until I know I have the votes.`, `For now, I smile at ${T} and wait.`].filter(Boolean));
-    const raw = reasonFor(s, id, target);
-    const gr = (s.memory[id].log.filter(l => l.other === target && l.type === 'grudge').pop()?.reason || '').replace(/\bthem\b/g, 'me').replace(/\btheir\b/g, 'my');
-    const why = /^holds a grudge/.test(raw) && gr ? fresh(s, rng, id, [`${T} ${gr}.`, `Not after ${T} ${gr}.`]) : /^(has no real bond|thinks nobody would fight|has barely had)/.test(raw) ? fresh(s, rng, id, [`Nobody in this house would go to war for ${T}.`, `${T} and I have never had one real conversation.`]) : /as a social threat/.test(raw) ? fresh(s, rng, id, [`${T} is close with literally everybody.`, `Count ${T}'s friends in this house. I ran out of fingers.`, `${T} would beat anyone in a jury vote.`, `Nobody ever nominates ${T}, and that's exactly the problem.`, `${T} has a friend in every alliance.`]) : /competition threat/.test(raw) ? fresh(s, rng, id, [`${T} wins too much.`, `If ${T} makes the final three, it's over.`, `${T} is a beast in competitions.`, `We can't keep hoping ${T} loses the next one.`]) : /^doesn't trust/.test(raw) ? fresh(s, rng, id, [`I don't trust ${T}.`, `${T} has lied to me at least once that I know of.`, `${T}'s story changes every time I hear it.`, `I've caught ${T} whispering with the other side too many times.`]) : /^can't stand/.test(raw) ? fresh(s, rng, id, [`I can't stand ${T}.`, `Being in a room with ${T} for more than five minutes is a challenge.`, `${T} and I are oil and water.`]) : `I ${firstPerson(raw).replace(/^I /, '')}.`;
-    const lead = fresh(s, rng, id, [`My target? ${T}.`, `If I had the key tomorrow, ${T} goes up.`, `The name I keep coming back to is ${T}.`, `${T} has to go, and soon.`, `Long term? ${T}.`, wins >= 2 ? `${T} has won ${wins} competitions. That number scares me.` : null, `Week ${s.weekIndex}, and I already know who I'd take a shot at: ${T}.`, `Everybody's looking at the wrong person. The one who worries me is ${T}.`].filter(Boolean));
-    add(`${lead} ${why} ${how}`);
+  else if (target && !mentions(target) && moment !== 'nominator' && (moment !== 'storyline' || out.length < 2) && rng.chance(moment === 'storyline' ? 0.35 : 0.7)) {
+    const c = caseAgainst(s, id, target, day)[0];
+    if (c && c.kind !== 'numbers') {
+      const T = n(s, target);
+      const plan = currentPlan(s, id);
+      const lead = fresh(s, rng, id, [`If I had the key tomorrow, it's ${T}.`, `The name in my head right now is ${T}.`, `${T} is my target.`, `Long term? ${T}.`, `Right now, it's ${T}.`]);
+      const talked = plan && plan.target === target && !plan.closed ? plan.consulted.filter(x => x.response === 'agree').map(x => n(s, x.who)) : [];
+      add({ alt: [c.first, ...(c.alts || [])].map(f => `${lead} ${f}${talked.length ? ` ${listNames(talked)} ${talked.length > 1 ? 'are' : 'is'} with me on it.` : ''}`) });
+    }
   }
-  // 7) A look ahead: the vote, the next competition, or what this week is doing to them.
-  if (rng.chance(0.7)) {
+  // 7) The vote, if there is one — with the actual reason.
+  {
     const noms = (ws.nominees || []).filter(x => s.hg[x]?.status === 'active');
-    const hohN = ws.hoh && ws.hoh !== id ? n(s, ws.hoh) : null;
-    const opts = [];
-    if (noms.length === 2 && !noms.includes(id)) {
+    if (noms.length === 2 && !noms.includes(id) && id !== ws.hoh && rng.chance(0.6)) {
       const [a, b] = noms;
       const lean = (getRel(s, id, a).aff + protectOf(s, id, a) * 50) - (getRel(s, id, b).aff + protectOf(s, id, b) * 50);
-      const out = lean > 0 ? b : a, keep = lean > 0 ? a : b;
-      opts.push(`If the vote were today, I'd be voting to evict ${n(s, out)}. ${n(s, keep)} is ${getRel(s, id, keep).aff > 35 ? 'my friend' : 'more useful to me'}.`, `Thursday's vote is ${n(s, a)} versus ${n(s, b)}, and I still haven't told either of them the truth.`, `${n(s, out)} has been campaigning to me nonstop. It isn't working.`);
+      const outId = lean > 0 ? b : a, keep = lean > 0 ? a : b;
+      const why = caseAgainst(s, id, outId, day)[0];
+      if (why && why.kind !== 'numbers' && !mentions(outId)) add({ alt: [why.first, ...(why.alts || [])].map(f => `If the vote were today, I'd evict ${n(s, outId)}. ${f}`) });
+      else { const mem = relationshipNote(s, rng, id, keep, day); if (mem) add(`If the vote were today, I'm keeping ${n(s, keep)}. ${mem}`); }
     }
-    if (noms.includes(id)) opts.push(`Every conversation I have this week is a campaign speech. I'm exhausted.`, `I'm going to talk to every single voter before Thursday, even the ones who hate me.`);
-    if (hohN) opts.push(`Whatever ${hohN} does with this HOH is going to decide my whole week.`, `${hohN} has the power right now, so I'm staying close to the HOH room — but not too close.`);
-    if (!ws.hoh) opts.push(`The next HOH is everything. I'm not going home without fighting for it.`, `If I win the next HOH, the house is going to see a completely different version of me.`);
-    opts.push(`Day ${ws.day || s.socialDay}. I've lost track of what week it is, but I know exactly who I trust.`, `Some days in here are about the game. Today I just tried to stay sane.`, `My family is watching, and I want them to be proud of how I'm playing.`, `I keep telling myself: be patient, be quiet, be ready.`, `The house is changing every day. I have to change with it.`);
-    add(fresh(s, rng, id, opts));
   }
-  if (rng.chance(0.55)) add(fresh(s, rng, id, COLOR[style] || COLOR.chill));
+  if (out.length && rng.chance(0.2)) add(fresh(s, rng, id, COLOR[style] || COLOR.chill));
+  if (said.length > 5000) said.splice(0, said.length - 5000);
   return { id, week: s.weekIndex, day: ws.day, moment, lines: out };
 }
 
