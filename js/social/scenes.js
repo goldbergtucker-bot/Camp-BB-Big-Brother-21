@@ -5,6 +5,10 @@
 // changes feed directly into nominations, Veto use, votes and the jury.
 import { clamp } from '../core/util.js';
 import { activeIds, rankTargets, targetScore, protectOf, threatOf, reasonFor } from '../game/minds.js';
+import { romanceScene } from './life.js';
+import { planBeats } from './planscenes.js';
+import { irritate, logEvent, eventsKnown, wrongsBy, momentsBetween, recordScene } from './history.js';
+import { caseAgainst, ownReason } from '../game/case.js';
 import { adjust, addGrudge, addDebt, getRel } from './relationships.js';
 import { alliancesOf, makeAlliance, allianceName, shakeLoyalty } from './alliances.js';
 import { addFact, learn, knows, setTargetFact, believesTargeted, factText } from './knowledge.js';
@@ -17,7 +21,7 @@ import { bondEvent } from './bonds.js';
 import { diarySession } from '../narrative/diary.js';
 import { tickerDay } from './ticker.js';
 import { validateFeedEntry, validateDiary, inHouse } from '../game/continuity.js';
-import { freshRng, repetitive, remember, noteRejected, pruneMemory, staleLine } from './feedmemory.js';
+import { freshRng, repetitive, remember, noteRejected, pruneMemory, staleLine, dropRecycled, uniqueLines } from './feedmemory.js';
 import { freshenEntry } from './variety.js';
 import { openConflicts } from './conflicts.js';
 
@@ -43,6 +47,8 @@ function mk(s, rng, game = false) {
   return { L, A };
 }
 function reasonSpeech(s, v, t) {
+  const c = caseAgainst(s, v, t)[0];
+  if (c && c.kind !== 'numbers') return c.first.replace(/[.!]$/, '');
   const r = reasonSpeechRaw(s, v, t);
   return r.charAt(0).toUpperCase() + r.slice(1);
 }
@@ -225,7 +231,7 @@ SCENES.chores = (s, ctx, rng) => {
   const chore = rng.pick(['doing a mountain of dishes', 'cleaning the bathroom', 'folding laundry', 'scrubbing the pots', 'organizing the storage room']);
   const lazy = has(s, b, 'lazy');
   const lines = [A(`${n(s, a)} is ${chore}.`), L(a, lazy ? `${n(s, b)}, you wanna help, or...?` : `Thanks for helping, seriously.`), L(b, lazy ? `I'm emotionally helping.` : `Somebody had to.`)];
-  if (lazy) { adjust(s, a, b, -3, -1); } else { adjust(s, a, b, 3, 2); }
+  if (lazy) { adjust(s, a, b, -3, -1); irritate(s, a, b, 2, ctx.day, `sat and watched while ${n(s, a)} was ${chore}, and joked about "emotionally helping"`, 'the kitchen'); s.hist.events[s.hist.events.length - 1].textMe = `sat and watched while I was ${chore}, and joked about "emotionally helping"`; } else { adjust(s, a, b, 3, 2); }
   return { type: 'chores', who: [a, b], where: 'around the house', summary: lazy ? `${n(s, a)} is ${chore} and gets annoyed that ${n(s, b)} won't help.` : `${n(s, a)} and ${n(s, b)} knock out chores together (${chore}).`, lines, drama: lazy ? 0.8 : 0.3 };
 };
 
@@ -240,7 +246,7 @@ SCENES.strategy = (s, ctx, rng, opts = {}) => {
   const others = act.filter(x => x !== a && x !== b && x !== ctx.hoh);
   if (!others.length) return null;
   const T = rankTargets(s, rng, a, others)[0].id;
-  setTargetFact(s, a, T);
+  setTargetFact(s, a, T, ownReason(s, a, T));
   const { L, A } = mk(s, rng, true);
   const lines = [A(`${n(s, a)} pulls ${n(s, b)} into ${rng.pick(PRIVATE)} and shuts the door.`)];
   const why = reasonSpeech(s, a, T);
@@ -417,7 +423,7 @@ SCENES.allianceMeeting = (s, ctx, rng) => {
   const { L, A } = mk(s, rng, true);
   const lines = [A(`${al.name} — ${mem.map(m => n(s, m)).join(', ')} — quietly gather in ${rng.pick(PRIVATE)}.`), L(lead, `Okay, quick, before someone walks in. Who are we putting our votes on?`), L(lead, `I say ${n(s, T)}. ${reasonSpeech(s, lead, T)}.`)];
   const dissent = mem.find(m => m !== lead && protectOf(s, m, T) > 0.35);
-  for (const m of mem) { setTargetFact(s, m, T); for (const f of s.facts) if (f.kind === 'targetOf' && f.holder === m && !f.retired) for (const o of mem) learn(s, f, o, m); }
+  for (const m of mem) { setTargetFact(s, m, T, ownReason(s, m, T)); for (const f of s.facts) if (f.kind === 'targetOf' && f.holder === m && !f.retired) for (const o of mem) learn(s, f, o, m); }
   if (dissent) {
     lines.push(L(dissent, `I'm not comfortable with ${n(s, T)}. Can we not?`), L(lead, `Then give us another name.`), A(`An awkward silence. Nobody does.`));
     shakeLoyalty(s, al, dissent, -12, ctx.day, `${n(s, dissent)} pushed back on targeting ${n(s, T)}`);
@@ -637,31 +643,8 @@ SCENES.homesick = (s, ctx, rng) => {
   return { type: 'homesick', who: [a, b], where: 'the kitchen', summary: `${n(s, a)} gets homesick missing their ${fam}'s birthday; ${n(s, b)} cheers them up.`, lines, drama: 0.9, tags: ['emotional'] };
 };
 
-SCENES.flirt = (s, ctx, rng) => {
-  const ppl = ctx.people;
-  const pairs = [];
-  for (const a of ppl) for (const b of ppl) if (a < b && (has(s, a, 'flirtatious') || has(s, b, 'flirtatious') || getRel(s, a, b).type === 'showmance') && mutual(s, a, b) > 15) pairs.push([a, b]);
-  if (!pairs.length) return null;
-  const [a, b] = rng.weighted(pairs, ([x, y]) => mutual(s, x, y) + (getRel(s, x, y).type === 'showmance' ? 60 : 0));
-  const { L, A } = mk(s, rng);
-  const key = [a, b].sort().join('|');
-  s.flirtCount = s.flirtCount || {};
-  s.flirtCount[key] = (s.flirtCount[key] || 0) + 1;
-  const isShow = getRel(s, a, b).type === 'showmance';
-  const lines = isShow
-    ? [A(`${n(s, a)} and ${n(s, b)} are cuddled up in the hammock.`), L(a, `If one of us goes, the other one has to win. Deal?`), L(b, `Don't talk like that.`), A('They kiss. Several houseguests pretend not to look.')]
-    : [A(`${n(s, a)} and ${n(s, b)} are lingering by the pool after everyone else went inside.`), L(a, rng.pick([`You know you're the only reason I get up in the morning in here.`, `Is it weird I save you a seat every time?`, `You look really good when you're losing a comp.`])), L(b, rng.pick([`Smooth. Very smooth.`, `Stop. People are gonna talk.`, `...Maybe I like that you do that.`])), A('Long eye contact. Then laughter.')];
-  adjust(s, a, b, 5, 3); adjust(s, b, a, 5, 3);
-  let summary = isShow ? `Showmance time: ${n(s, a)} and ${n(s, b)} cuddle and talk about protecting each other.` : `${n(s, a)} and ${n(s, b)} flirt by the pool.`;
-  if (!isShow && s.flirtCount[key] >= 3 && mutual(s, a, b) > 45) {
-    s.rel[a][b].type = 'showmance'; s.rel[b][a].type = 'showmance';
-    const f = addFact(s, { kind: 'showmance', holder: a, target: b }); for (const p of ctx.people) if (rng.chance(0.7) || p === a || p === b) learn(s, f, p, 'seen');
-    lines.push(A('They kiss. The house officially has a showmance.'));
-    summary = `${n(s, a)} and ${n(s, b)} kiss — the house has its first showmance between them.`;
-    bump(s, a, 0.8, 'Showmance'); bump(s, b, 0.8, 'Showmance');
-  }
-  return { type: 'flirt', who: [a, b], where: 'the pool', summary, lines, drama: isShow ? 1 : 1.3, tags: ['showmance'] };
-};
+// Flirting goes through the romance model (attraction and stages), see life.js.
+SCENES.flirt = (s, ctx, rng) => romanceScene(s, rng, ctx);
 
 // --- Game talk ----------------------------------------------------------------
 SCENES.twistTalk = (s, ctx, rng) => {
@@ -807,6 +790,11 @@ function weightsFor(s, ctx, slot) {
   if (ctx.phase !== 'campaign' && ctx.phase !== 'preVeto') w.campaign = 0;
   if (s.weekIndex <= 2) { w.allianceForm = (w.allianceForm || 0.4) * 2; w.finalTwo = (w.finalTwo || 0.2) * 0.4; }
   if (ctx.active.length <= 6) { w.allianceForm = 0; w.allianceMeeting = (w.allianceMeeting || 0) * 0.5; }
+  // Late in the game, the house talks about the jury constantly.
+  if (ctx.day >= 30) w.future = slot === 'late' ? 1.4 : 0.6;
+  // Reminiscing is saved for the last stretch, when the house is small and has the most to look back on.
+  if (ctx.active.length <= 6) w.memoryLane = (slot === 'late' || slot === 'evening' ? 2 : 0.8) * (ctx.active.length <= 4 ? 3 : 1);
+  if (ctx.active.length <= 8 && Object.values(s.hg).some(h => h.status === 'jury')) { w.juryMath = slot === 'morning' ? 0.6 : 2.2; w.strategy = (w.strategy || 1) * 1.4; }
   return w;
 }
 
@@ -817,9 +805,13 @@ function timeLabel(h) {
   return `${h12}:${String(mm).padStart(2, '0')} ${ap}`;
 }
 
-const DAILY_CAP = { life: 26, allianceForm: 1, finalTwo: 1, twistTalk: 1, paranoia: 1, campaign: 5, strategy: 4, hohPitch: 3, gossip: 3, leak: 2, comebackLobby: 1, allianceMeeting: 2 };
+const DAILY_CAP = { future: 3, juryMath: 5, memoryLane: 12, life: 26, allianceForm: 1, finalTwo: 1, twistTalk: 1, paranoia: 1, campaign: 5, strategy: 4, hohPitch: 3, gossip: 3, leak: 2, comebackLobby: 1, allianceMeeting: 2 };
 
 export function simulateDay(s, rng0, day) {
+  s._simDay = day;
+  try { return simulateDayInner(s, rng0, day); } finally { delete s._simDay; }
+}
+function simulateDayInner(s, rng0, day) {
   const ctx = context(s, day);
   if (ctx.people.length < 2) return;
   // Phrase choices avoid what anyone in the house has said recently.
@@ -832,20 +824,28 @@ export function simulateDay(s, rng0, day) {
     const bad = validateFeedEntry(s, e, day);
     if (bad.length) { noteRejected(s, bad[0]); return false; }
     // Lines the house has said recently are re-worded (same meaning, same people) before checking.
-    freshenEntry(s, rng, e, day, (x) => staleLine(s, x, day, 14));
+    freshenEntry(s, rng, e, day, (x) => staleLine(s, x, day, 999));
+    if (!uniqueLines(s, e)) { noteRejected(s, 'nothing new to say'); return false; }
     const rep = repetitive(s, e, day);
     if (rep) { noteRejected(s, rep); return false; }
     remember(s, e, day);
     entries.push(e);
+    recordScene(s, e, day);
     return true;
   };
   // Busy days get more coverage: game events, open feuds and a live vote all add to the day.
   const busy = ctx.todaysAll.length * 3 + openConflicts(s).filter(c => ctx.people.includes(c.a) && ctx.people.includes(c.b)).length * 1.5 + (ctx.phase === 'campaign' ? 4 : 0);
-  const target = clamp(Math.round(rng.normal(38 + Math.min(18, busy), 4)), 30, 64);
+  // A smaller house talks longer, not less: the target stays up as the cast shrinks.
+  const target = clamp(Math.round(rng.normal(58 + Math.min(18, busy), 5)), 48, 82);
   // Reactions to today's game events come first in their slots.
   for (const r of reactions(s, ctx, rng)) {
     const slot = SLOTS.find(x => x.name === (r.slot || 'afternoon'));
     r.hour = Math.max(rng.float(slot.from, slot.to), slot.name === 'afternoon' ? 13.2 : slot.from); accept(r);
+  }
+  // How this week's decision is developing (HOH deliberation, backdoor beats, tip-offs).
+  for (const r of planBeats(s, ctx, rng)) {
+    const slot = SLOTS.find(x => x.name === (r.slot || 'late'));
+    r.hour = rng.float(slot.from, slot.to); delete r.slot; accept(r);
   }
   // Ongoing conflict storylines develop first (venting, confrontations, fights, apologies...).
   for (const c of conflictDay(s, rng, ctx)) {
@@ -855,7 +855,7 @@ export function simulateDay(s, rng0, day) {
   let guard = 0;
   const used = {}, pairsSeen = new Set();
   const cap = (k) => Math.round((DAILY_CAP[k] ?? 4) * (k === 'life' ? 1.9 : 1.4));
-  while (entries.length < target && guard++ < target * 8) {
+  while (entries.length < target && guard++ < target * 14) {
     const slot = rng.weighted(SLOTS, x => x.share);
     const w = weightsFor(s, ctx, slot.name);
     const keys = Object.keys(w).filter(k => w[k] > 0 && SCENES[k] && (used[k] || 0) < cap(k));
@@ -865,8 +865,10 @@ export function simulateDay(s, rng0, day) {
     ctx.slotName = slot.name;
     const e = SCENES[type](s, ctx, rng, slot.name);
     if (!e) continue;
-    const key = (e.activity || e.type) + ':' + e.who.slice(0, 2).sort().join('|');
-    if (pairsSeen.has(key)) continue;
+    // One scene of a kind per pair per day — except a small late-game house, where the same few
+    // people do spend the whole day talking (each reminiscence covers different moments).
+    const key = (e.activity || e.type) + ':' + (e.shape || '') + ':' + e.who.slice(0, 2).sort().join('|');
+    if (pairsSeen.has(key) && !(e.shape === 'memoryLane' && ctx.active.length <= 5)) continue;
     e.hour = rng.float(slot.from, slot.to);
     if (!accept(e)) continue;
     pairsSeen.add(key);
@@ -886,6 +888,24 @@ export function simulateDay(s, rng0, day) {
     if (e.type === 'update' && e.kind === 'event') continue;
     const cut = tk.cuts.find(([a, b]) => e.hour > a && e.hour < b);
     if (cut) e.hour = rng.chance(0.5) && cut[0] - 10 > 0 && !(tk.eventEnd !== null && cut[0] > tk.eventEnd) && !['strategy', 'hohPitch', 'campaign', 'gossip', 'leak', 'paranoia', 'alliance', 'conflict', 'reaction', 'update'].includes(e.type) ? Math.max(9.6, cut[0] - rng.float(0.1, 1.5)) : cut[1] + rng.float(0.05, 1.5);
+  }
+  // Coverage: every hour of the feed day (9:30 AM to about 4 AM) gets at least one scene, except
+  // when the feeds are down for a competition, ceremony or live show. Empty hours are filled with
+  // a real interaction drawn from the same generators (never filler text).
+  const isCut = (h) => tk.cuts.some(([a, b]) => h + 0.5 > a && h + 0.5 < b);
+  for (let h = 10; h < 28; h++) {
+    if (isCut(h) || entries.some(e => e.hour >= h && e.hour < h + 1)) continue;
+    const slot = SLOTS.find(x => h >= x.from - 0.5 && h < x.to) || SLOTS[3];
+    for (let tries = 0; tries < 14; tries++) {
+      ctx.slotName = slot.name;
+      ctx.sad = ctx.people.filter(id => s.memory[id].mood < -30);
+      const kind = tries < 7 ? 'life' : rng.pick(['smalltalk', 'cooking', 'hangout', 'lateNightTalk', 'joke', 'workout', 'chores']);
+      if (kind === 'lateNightTalk' && h < 22) continue;
+      const e = SCENES[kind](s, ctx, rng, slot.name);
+      if (!e) continue;
+      e.hour = rng.float(h + 0.02, h + 0.98);
+      if (accept(e)) break;
+    }
   }
   entries.sort((a, b) => a.hour - b.hour);
   for (const e of entries) { e.time = timeLabel(e.hour); delete e.slot; }
@@ -909,14 +929,24 @@ export function simulateDay(s, rng0, day) {
   }
   // Everyone visits the Diary Room every day. Those who weren't at the center of a big moment
   // talk about whoever mattered most to them today (the person they spent the most time with).
+  // Everyone also talks through the other scenes they were part of today (up to three sessions a
+  // day in all), each about that specific scene.
   for (const a of ctx.active) {
-    if (todayCount[a]) continue;
-    const mine = entries.filter(e => (e.who || []).includes(a) && !(e.type === 'update' && e.kind !== 'speculation' && e.kind !== 'votes' && e.kind !== 'plan' && e.kind !== 'worry'));
-    const e = mine.sort((x, y) => y.drama - x.drama)[0];
-    const other = e ? (e.who || []).find(x => x !== a && inHouse(s, x, day)) : null;
-    const d = diarySession(s, rng, a, 'storyline', { about: other || null, today: e || null });
-    d.day = day; d.week = s.weekIndex; d.about = other || null; d.pageIdx = s.pages.length; if (e) d.sceneHour = e.hour;
-    if (d.lines.length && !validateDiary(s, d).length) s.diaries.push(d);
+    const done = new Set(s.diaries.filter(d => d.day === day && d.id === a && d.sceneHour !== undefined).map(d => d.sceneHour));
+    const mine = entries.filter(e => (e.who || []).includes(a) && !done.has(e.hour) && !(e.type === 'update' && e.kind !== 'speculation' && e.kind !== 'votes' && e.kind !== 'plan' && e.kind !== 'worry'))
+      .sort((x, y) => y.drama - x.drama);
+    for (const e of mine) {
+      if ((todayCount[a] || 0) >= 3) break;
+      const other = (e.who || []).find(x => x !== a && inHouse(s, x, day)) || null;
+      const d = diarySession(s, rng, a, 'storyline', { about: other, today: e });
+      d.day = day; d.week = s.weekIndex; d.about = other; d.pageIdx = s.pages.length; d.sceneHour = e.hour;
+      if (d.lines.length && !validateDiary(s, d).length) { s.diaries.push(d); todayCount[a] = (todayCount[a] || 0) + 1; }
+    }
+    if (!todayCount[a]) {
+      const d = diarySession(s, rng, a, 'storyline', { about: null, today: null });
+      d.day = day; d.week = s.weekIndex; d.pageIdx = s.pages.length;
+      if (d.lines.length && !validateDiary(s, d).length) s.diaries.push(d);
+    }
   }
 }
 
