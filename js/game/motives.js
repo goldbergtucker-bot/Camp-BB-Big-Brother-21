@@ -10,7 +10,7 @@
 import { getRel } from '../social/relationships.js';
 import { bond } from '../social/bonds.js';
 import { believesTargeted, knows } from '../social/knowledge.js';
-import { toYou } from '../social/conflicts.js';
+import { caseAgainst } from './case.js';
 
 const n = (s, id) => s.cast[id]?.nickname || '?';
 const has = (s, id, t) => (s.cast[id]?.traits || []).includes(t);
@@ -21,83 +21,11 @@ function closeCount(s, id) { return activeIds(s).filter(x => x !== id && getRel(
 function weekFeeds(s) { return s.feeds.filter(f => f.week === s.weekIndex); }
 function recentFeeds(s, days) { const d = s.socialDay || 0; return s.feeds.filter(f => f.day > d - days); }
 
-// Every grounded reason the HOH could have for nominating `t`. Each: { kind, cat, w, priv, pub }
-// `priv` is first person (Diary Room). `pub` is said to the nominee's face (second person).
+// Every grounded reason the HOH has for nominating `t` — from the shared case (case.js), so the
+// ceremony, the Diary Room, the feeds and the stats page all give the same explanation.
+// Each: { kind, cat, w, priv (first person), pub [said to t's face], pred (third person) }
 export function motivesFor(s, hoh, t) {
-  const T = n(s, t), out = [];
-  const add = (kind, cat, w, priv, pub) => { if (w > 0) out.push({ kind, cat, w, priv, pub: Array.isArray(pub) ? pub : [pub] }); };
-  const rel = getRel(s, hoh, t), b = bond(s, hoh, t);
-  const conflict = (s.conflicts || []).filter(c => c.a === hoh && c.b === t && !c.ended).pop();
-  const grudgeLog = s.memory[hoh].log.filter(l => l.other === t && l.type === 'grudge').pop();
-  const myAls = s.alliances.filter(a => a.active && a.members.includes(hoh));
-  const allies = [...new Set(myAls.flatMap(a => a.members))].filter(x => x !== hoh && s.hg[x]?.status === 'active');
-
-  // --- personal -------------------------------------------------------------------------
-  if (conflict) add('conflict', 'personal', 40 + conflict.intensity / 2,
-    `${T} ${conflict.aSays}. That was Day ${conflict.cause.day}, and we never fixed it.`,
-    [`we both know what happened on Day ${conflict.cause.day}. You ${toYou(conflict.aSays)}, and I haven't been able to get past it`, `you ${toYou(conflict.aSays)}. We never fixed that, and I'm not going to pretend we did`, `Day ${conflict.cause.day} changed things between us, and you know exactly why`]);
-  if (b.betrayal > 25) add('betrayal', 'personal', 30 + b.betrayal / 2,
-    `I trusted ${T}, and ${T} turned on me. ${b.history.slice(-1)[0]?.note ? `I keep thinking about how ${T} ${b.history.slice(-1)[0].note.replace(new RegExp(`^${T} `), '')}.` : ''}`.trim(),
-    [`I trusted you, and I felt that trust get broken`, `you were somebody I counted on, and that ended`, `I gave you my trust once. I'm not doing it twice`]);
-  if (grudgeLog && /vot/.test(grudgeLog.reason)) add('votedAgainstMe', 'personal', 35 + (s.memory[hoh].grudges[t] || 0) / 3,
-    `${T} ${grudgeLog.reason.replace(/\bthem\b/g, 'me').replace(/\btheir\b/g, 'my')}. Actions have consequences.`,
-    [`you made a vote against me, and I remember it`, `you voted against me when it counted`, `I know where your vote went, and I haven't forgotten`]);
-  else if (grudgeLog && /nominat/.test(grudgeLog.reason)) add('nominatedMe', 'personal', 35 + (s.memory[hoh].grudges[t] || 0) / 3,
-    `${T} ${grudgeLog.reason.replace(/\bthem\b/g, 'me')}. Now it's my turn with the key.`,
-    [`you put me on the block when you had the power. Now I have it`, `you sent me to that chair. Now you know how it feels`, `you made your move on me. This is mine`]);
-  const broken = s.facts.find(f => f.kind === 'promise' && f.holder === t && f.target === hoh && f.broken);
-  if (broken) add('brokenPromise', 'personal', 45, `${T} promised me ${broken.what === 'safety' ? 'safety' : broken.what === 'their vote' ? 'a vote' : 'information'} and didn't keep it. That's all I needed to know.`, [`you made me a promise and you broke it`, `you gave me your word, and your word didn't hold`, `I can't nominate around a broken promise`]);
-  if (rel.aff < -30 && !conflict) add('dislike', 'personal', 20 + (-rel.aff - 30) / 2,
-    `I'll be honest: ${T} and I just don't get along. We've tried. It isn't there.`,
-    [`you and I have never clicked, and I think you know that`, `we've never been on the same page, not once`, `we've tried, and it just doesn't work between us`]);
-  const annoy = s.memory[hoh].annoy?.[t] || 0;
-  if (annoy >= 12) add('clash', 'personal', 12 + annoy, `${T} gets under my skin every single day — the way ${T} talks to people, the little comments. I'm done pretending.`, [`our personalities have clashed since the first week`, `living with you has been hard, and I'm not going to lie about it`, `we rub each other the wrong way every single day`]);
-
-  // --- they're coming for me / mine ---------------------------------------------------
-  if (believesTargeted(s, hoh, t) > 0.5) add('targetingMe', 'alliance', 38,
-    `I know ${T} has been saying my name. If ${T} wins HOH next week, I'm going up. So ${T} goes up first.`,
-    [`I've heard my name come out of your mouth, and I'm not waiting to find out if it's true`, `I know you've been talking about putting me up. I got there first`, `people told me where your head was at, and it was at me`]);
-  const threatened = allies.find(a => believesTargeted(s, a, t) > 0.5 && (getRel(s, hoh, a).trust > 55));
-  if (threatened) add('protectAlly', 'alliance', 30, `${T} is gunning for ${n(s, threatened)}, and ${n(s, threatened)} is with me. I protect my people.`, [`I've heard you're coming after someone I'm close to, and I have to protect them`, `you've been gunning for one of my people, and I can't allow that`]);
-
-  // --- alliance politics ---------------------------------------------------------------
-  const tAls = s.alliances.filter(a => a.active && a.members.includes(t) && !a.members.includes(hoh));
-  const knownTAls = tAls.filter(a => s.facts.some(f => f.kind === 'alliance' && f.allianceId === a.id && knows(f, hoh)));
-  if (knownTAls.length && myAls.length) add('otherSide', 'alliance', 22 + knownTAls.length * 6,
-    `${T} is in ${knownTAls[0].name} with ${knownTAls[0].members.filter(x => x !== t && s.hg[x]?.status === 'active').slice(0, 2).map(x => n(s, x)).join(' and ')}. They think it's a secret. It isn't. Weakening them starts with ${T}.`,
-    [`you're working with a group that isn't mine, and this week I have to play for my side`, `I know which side of the house you're on, and it isn't mine`, `you have people. So do I. This week, mine come first`]);
-  if (tAls.length >= 1 && myAls.some(a => a.members.includes(t)) && knownTAls.length) add('bothSides', 'strategic', 34,
-    `${T} is in my alliance and in ${knownTAls[0].name}. Nobody gets to play both sides on my HOH.`,
-    [`I know you've been working both sides of this house`, `you can't be in every room at once without somebody noticing`, `you've been telling two groups two different stories`]);
-  if (myAls.length && !myAls.some(a => a.members.includes(t)) && !knownTAls.length) add('outsider', 'alliance', 10 + allies.length * 2,
-    `${T} isn't with us. When I have to pick between my people and someone outside, it's not a hard choice.`,
-    [`you're not someone I've worked with in this game, and I have to protect the people who protect me`, `we never built anything together, and I owe the people who did`, `I have commitments to other people in this house, and you're not one of them`]);
-  // What does the HOH's own group want? (each ally's top target, among the HOH's eligible picks)
-  if (allies.length >= 2) {
-    const wants = allies.filter(a => s.facts.some(f => f.kind === 'targetOf' && !f.retired && f.holder === a && f.target === t && knows(f, hoh)));
-    if (wants.length >= 2) add('alliancePressure', 'situational', 18 + wants.length * 7,
-      `${wants.map(x => n(s, x)).join(' and ')} have been in my ear about ${T} all week. My alliance wants ${T}, and I'm not going against my alliance.`,
-      [`this was a group decision, and I'm the one who has to say it out loud`, `a lot of people in this house wanted your name up, not just me`, `I'm the one holding the key, but I'm not the only one who wanted this`]);
-  }
-  // A pitch from this week's HOH-room visits that moved the needle.
-  const pitched = weekFeeds(s).flatMap(f => f.entries).filter(e => e.type === 'hohPitch' && e.who?.includes(hoh) && e.target === t);
-  if (pitched.length) { const by = pitched[0].who.find(x => x !== hoh); add('persuaded', 'situational', 14 + pitched.length * 8, `I wasn't sure about ${T} at first. Then ${n(s, by)} came up to my room and laid it out, and it made sense.`, [`I've had a lot of conversations this week, and they all kept coming back to you`, `people came up to my room all week, and your name came up every time`, `I listened to everybody this week, and I came out of it with your name`]); }
-
-  // --- strategic -----------------------------------------------------------------------
-  const wins = compWins(s, t);
-  const comp = (s.cast[t].comp.physical + s.cast[t].comp.endurance + s.cast[t].comp.mental) / 3;
-  if (wins >= 2) add('compThreat', 'strategic', 15 + wins * 9, `${T} has won ${wins} competitions. I can't keep hoping ${T} loses the next one.`, [`you've won ${wins} competitions, and nobody else is going to take that shot`, `${wins} wins. If I don't do this now, nobody ever will`, `you're the best competitor in this house, and I'm not giving you another chance to prove it`]);
-  else if (comp >= 72 && s.weekIndex >= 3) add('compThreatPotential', 'strategic', 14, `${T} hasn't won much yet, but I've watched ${T} in every comp. It's coming.`, [`you're one of the strongest competitors in this house, whether you've won yet or not`, `I've watched you in every competition. Your win is coming, and I'd rather it didn't`]);
-  const friends = closeCount(s, t);
-  if (friends >= 4) add('socialThreat', 'strategic', 8 + friends * 4, `${T} is close with ${friends} people in this house. Everybody's best friend wins this game.`, [`you're close with almost everyone, and in this game that's dangerous`, `everybody loves you. That's exactly the problem`, `you have a friend in every room. I can't let that walk to the end`]);
-  const gossip = recentFeeds(s, 7).flatMap(f => f.entries).filter(e => ['gossip', 'leak'].includes(e.type) && e.who?.[0] === t).length;
-  if (gossip >= 3) add('infoSpreader', 'strategic', 10 + gossip * 4, `Every rumor in this house this week has had ${T}'s fingerprints on it. I've counted ${gossip}.`, [`a lot of information has been moving around this house, and a lot of it started with you`, `every rumor this week has had your name on it`, `you've been carrying stories from room to room, and it's put me in a bad spot`]);
-  const act = activeIds(s).length;
-  const juryLike = activeIds(s).filter(x => x !== t && getRel(s, x, t).aff > 30).length;
-  if (act <= 9 && juryLike >= Math.ceil(act / 2)) add('endgame', 'strategic', 16 + juryLike * 3, `If ${T} gets to the end, ${T} wins. The jury loves ${T}. I'd lose to ${T} in a final two, and so would everybody else.`, [`I don't think I can beat you at the end, and I'm not going to pretend otherwise`, `if you're sitting next to me in the final two, I lose. Simple as that`, `the jury loves you, and I have to think about that now`]);
-  if (has(s, t, 'manipulative') || has(s, t, 'strategic') || s.cast[t].social.strategic >= 75) add('mastermind', 'strategic', 12, `${T} is running more of this game than people realize. Half the plans in this house started in ${T}'s head.`, [`you're one of the best strategic players in this house`, `you're playing this game at a different level, and I see it`, `half the plans in this house start with you`]);
-  if (out.length === 0) add('numbers', 'strategic', 6, `It's a numbers game. ${T} doesn't have the connections to save ${T}self, and I need a nominee who goes home.`, [`this is about numbers, and right now the numbers don't favor you`, `I needed a nominee, and you don't have the people to stop it`, `it came down to who had the fewest people in their corner`]);
-  return out;
+  return caseAgainst(s, hoh, t).map(c => ({ kind: c.kind, cat: c.cat, w: c.pw, priv: c.first, pub: [c.toYou], pred: c.pred, day: c.day }));
 }
 
 // How this HOH weighs each kind of reason.
@@ -119,9 +47,13 @@ export function chooseMotive(s, hoh, t, role, ctx = {}) {
     const why = getRel(s, hoh, t).aff > 30 ? `${T} trusts me, and ${T} has the numbers to survive the week.` : `${T} isn't a threat to me, and the house won't vote ${T} out over ${ctx.target ? n(s, ctx.target) : 'my target'}.`;
     return { kind: role, cat: 'situational', priv: role === 'backdoorPawn' ? `${T} is a pawn. ${why} The real target is ${n(s, ctx.realTarget)}, and ${n(s, ctx.realTarget)} can't know that until the Veto meeting.` : `${T} is my pawn. ${why}`, pub: null, evidence: [] };
   }
-  const all = motivesFor(s, hoh, t);
-  all.sort((a, b) => weightFor(s, hoh, b) - weightFor(s, hoh, a));
-  const top = all[0];
+  const all = motivesFor(s, hoh, t);   // already ordered by the HOH's own priorities
+  // The decision's own reason (from the HOH-night deliberation) stays the reason at the ceremony.
+  const d = s.weekState?.deliberation;
+  const decided = d && d.hoh === hoh ? d.options.find(o => o.id === t)?.reason : null;
+  let top = (decided && all.find(m => m.kind === decided.kind)) || all[0];
+  // Two nominees, two different reasons where the record allows it.
+  if (ctx.avoid && top?.kind === ctx.avoid) top = all.find(m => m.kind !== ctx.avoid) || top;
   return { ...top, also: all.slice(1, 3).map(x => x.kind), evidence: all.map(x => x.kind) };
 }
 
@@ -180,19 +112,11 @@ export function choosePawn(s, rng, hoh, ranked, target) {
   return pawns[0]?.id || null;
 }
 
-// A short third-person version, for game logs and narration ("Ava can't get past ...").
+// A short third-person version, for game logs and narration.
 export function shortReason(s, m, t) {
-  const T = n(s, t);
-  return ({
-    conflict: `can't get past their fight with ${T}`, betrayal: `feels betrayed by ${T}`, votedAgainstMe: `hasn't forgotten ${T}'s vote against them`,
-    nominatedMe: `wants payback for ${T} nominating them`, brokenPromise: `caught ${T} breaking a promise`, dislike: `has never gotten along with ${T}`,
-    clash: `is fed up with ${T}'s attitude`, targetingMe: `heard ${T} is coming after them`, protectAlly: `is protecting an ally ${T} is gunning for`,
-    otherSide: `wants to weaken ${T}'s alliance`, bothSides: `caught ${T} playing both sides`, outsider: `sees ${T} as outside their alliance`,
-    alliancePressure: `is going with what their alliance wants on ${T}`, persuaded: `was talked into targeting ${T}`, compThreat: `sees ${T}'s competition wins as a threat`,
-    compThreatPotential: `thinks ${T} is a competition threat waiting to happen`, socialThreat: `thinks ${T} is close with too many people`, infoSpreader: `blames ${T} for the rumors going around`,
-    endgame: `doesn't think anyone can beat ${T} in front of a jury`, mastermind: `thinks ${T} is quietly running the game`, numbers: `sees ${T} as the easiest vote`,
-    pawn: `trusts ${T} to survive as a pawn`, backdoorPawn: `is using ${T} as a pawn`,
-  })[m.kind] || `wants ${T} out`;
+  if (m.pred) return m.pred;
+  if (m.kind === 'pawn' || m.kind === 'backdoorPawn') return `is using ${n(s, t)} as a pawn`;
+  return `wants ${n(s, t)} out`;
 }
 
 // Decide every motive and every word of the ceremony at the moment it happens, so the game log,
@@ -200,9 +124,12 @@ export function shortReason(s, m, t) {
 export function planCeremony(s, rng, hoh, nominees, plan, roles, ctx = {}) {
   const style = ceremonyStyle(s, hoh);
   const motives = {}, speeches = {};
-  for (const id of nominees) {
+  let firstKind = null;
+  const order = nominees.slice().sort((a, b) => (roles[b] === 'target') - (roles[a] === 'target'));
+  for (const id of order) {
     const role = roles[id] || 'second';
-    const m = chooseMotive(s, hoh, id, role, { target: plan.target, realTarget: plan.target });
+    const m = chooseMotive(s, hoh, id, role, { target: plan.target, realTarget: plan.target, avoid: firstKind });
+    if (!firstKind && m.kind) firstKind = m.kind;
     motives[id] = { kind: m.kind, cat: m.cat, priv: m.priv, role, evidence: m.evidence || [] };
     speeches[id] = publicReason(s, rng, hoh, id, m, style);
     motives[id].hidden = !!publicReason.lastHidden;   // the public reason covers for a personal one
@@ -213,6 +140,7 @@ export function planCeremony(s, rng, hoh, nominees, plan, roles, ctx = {}) {
     targetMotive = { kind: m.kind, cat: m.cat, priv: m.priv, evidence: m.evidence || [] };
     plan.reason = shortReason(s, m, plan.target);
     plan.motive = targetMotive;
+    targetMotive.story = howItDeveloped(s, hoh, plan);
   }
   // The HOH's whole deliberation: every name they seriously weighed, why, and why not.
   const considered = (ctx.considered || []).map(c => {
@@ -226,3 +154,24 @@ export function planCeremony(s, rng, hoh, nominees, plan, roles, ctx = {}) {
   }).filter(Boolean);
   return { style, opening: ceremonyOpening(s, rng, hoh, nominees.length, style), motives, speeches, considered };
 }
+
+// How the decision developed, in the HOH's own words: who they talked to, what each said, whether
+// the target changed, and (for a backdoor) why a backdoor and who is in on it.
+export function howItDeveloped(s, hoh, plan) {
+  const d = s.weekState?.deliberation;
+  if (!d || d.hoh !== hoh) return [];
+  const out = [], T = n(s, plan.target);
+  for (const c of d.consults) {
+    const A = n(s, c.ally);
+    if (c.response === 'agree') out.push(c.allyReason && c.allyReason.kind !== 'numbers' ? `I ran ${n(s, c.target)} by ${A} on Day ${d.day}, and ${A} was all for it — for ${pronObj(s, c.ally)} own reasons. ${A} ${c.allyReason.pred}.` : `I ran ${n(s, c.target)} by ${A} on Day ${d.day}, and ${A} didn't argue.`);
+    else if (c.response === 'oppose') out.push(`${A} pushed back hard on ${n(s, c.target)}${c.alt ? ` and wanted ${n(s, c.alt.id)} instead${c.alt.reason ? `, because ${A} ${c.alt.reason.pred}` : ''}` : ''}.`);
+    else if (c.response === 'fake') out.push(`${A} said all the right things about ${n(s, c.target)}. I'm not totally sure ${A} meant it.`);
+    else out.push(`${A} wasn't sold on ${n(s, c.target)}. I listened.`);
+  }
+  if (!d.changed && d.lean !== plan.target && s.cast[d.lean]) out.push((s.weekState?.immune || []).includes(d.lean) ? `I spent the first night planning around ${n(s, d.lean)}. Then ${n(s, d.lean)} ended up safe, so I had to start over.` : `I spent the first night planning around ${n(s, d.lean)}. I slept on it, and by the morning it was ${T}.`);
+  if (d.changed) out.push(`I went into this week set on ${n(s, d.changed.from)}. ${n(s, d.changed.by)} changed my mind, and that's why it's ${n(s, d.changed.to)}.`);
+  if (plan.backdoor && plan.backdoorWhy?.length) out.push(`Why a backdoor? Because ${plan.backdoorWhy[0]}.${plan.support?.length ? ` ${plan.support.map(x => n(s, x)).join(' and ')} ${plan.support.length > 1 ? 'are' : 'is'} in on it.` : ''} If the Veto gets used, ${T} goes up. Until then, ${T} can't know.`);
+  else if (d.backdoorConsidered) out.push(`I thought about backdooring ${n(s, d.backdoorConsidered.target)}. I decided against it — ${d.backdoorConsidered.rejected}.`);
+  return out;
+}
+function pronObj(s, id) { return ({ M: 'his', F: 'her' })[s.cast[id]?.gender] || 'their'; }
