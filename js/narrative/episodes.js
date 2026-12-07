@@ -15,6 +15,7 @@
 // once every game step it covers has been played, and is never rewritten afterwards — the live
 // show only gains its HOH segment once that competition has been played.
 import { makeRng } from '../core/rng.js';
+import { nameOf } from '../core/names.js';
 import { checkLine, registerLine, noteRejection, pruneLine } from './registry.js';
 import { listNames } from '../core/util.js';
 import { getRel } from '../social/relationships.js';
@@ -31,7 +32,9 @@ import { relationshipNotes, grievanceNote } from './recall.js';
 import { bestMemory, memoryOf } from '../social/history.js';
 
 const n = (s, id) => s.cast[id]?.nickname || '?';
-const N = (s, id) => s.cast[id]?.name || '?';
+// Display names everywhere; full names only for official results (js/core/names.js).
+const N = (s, id) => nameOf(s, id, 'short');
+const F = (s, id) => nameOf(s, id, 'formal');
 const cfgOf = (s, w) => s.config.weeks[w - 1];
 
 // ---------------------------------------------------------------------------------------------
@@ -125,8 +128,12 @@ const pagesOf = (ctx, type, pred = () => true) => ctx.pages.filter(p => p.type =
 // it is showing again — those carry `ref` — and not a ceremony speech quoted from the record,
 // marked `q`) goes through the season-wide registry before it airs. A line that fails is cut;
 // a segment left with nothing in it is not aired.
+const tidyT = (t) => typeof t === 'string' ? t.replace(/(\b[A-Z])\.\.(?!\.)/g, '$1.') : t;
 const push = (ctx, seg) => {
   if (!seg) return;
+  if (seg.text) seg.text = tidyT(seg.text);
+  if (seg.summary) seg.summary = tidyT(seg.summary);
+  if (seg.paras) seg.paras = seg.paras.map(tidyT);
   if (seg.lines && seg.ref === undefined && !ctx.s.fast) {
     const i = ctx.segs.length, keep = [];
     seg.lines.forEach((l, j) => {
@@ -481,7 +488,7 @@ function premiere2(ctx) {
     const loser = d.loser;
     const close = Object.keys(s.cast).filter(x => x !== loser && s.hg[x].status === 'active').sort((a, c) => getRel(s, c, loser).aff - getRel(s, a, loser).aff)[0];
     act(ctx, 'Night 1');
-    host(ctx, `${N(s, loser)}, you were the last camper out of the woods. That means you have to leave the game.`);
+    host(ctx, `${F(s, loser)}, you were the last camper out of the woods. That means you have to leave the game.`);
     push(ctx, { k: 'scene', day: b.day, time: 'Night 1', summary: `${n(s, loser)} says goodbye to camp.`, lines: [{ sp: loser, t: rng.pick([`I didn't even get to sleep in the bunk. Win this for me, okay?`, `I can't believe it. Day one. I love you guys.`, `Somebody take down ${n(s, d.director)} for me. Kidding. Mostly.`]) }, ...(close ? [{ sp: close, t: `We'll miss you. This is so unfair.` }] : [])] });
     if (close) airDiary(ctx, close, 'storyline', { about: d.director });
     airDiary(ctx, d.director, 'general', {}, { anyMoment: true });
@@ -905,7 +912,7 @@ function liveEviction(ctx) {
     if (d.tie) lines.push({ sp: null, t: `We have a tie. As Head of Household, ${n(s, d.hoh)} will break it.` }, { sp: d.hoh, t: `I vote to evict ${n(s, d.tieVote)}.` });
     event(ctx, 'The Votes', { lines });
     const e0 = ev.data;
-    host(ctx, `By a vote of ${e0.vote.replace(' Vote', '')}, ${N(s, e0.evicted)}, you have been evicted from the Big Brother house.${e0.fate === 'jury' ? ' You will be a member of the jury.' : ''}`);
+    host(ctx, `By a vote of ${e0.vote.replace(' Vote', '')}, ${F(s, e0.evicted)}, you have been evicted from the Big Brother house.${e0.fate === 'jury' ? ' You will be a member of the jury.' : ''}`);
     exitInterview(ctx, e0.evicted, e0);
     const mourner = s.diaries.find(x => x.moment === 'evictedAlly' && x.week === ctx.week && !x.aired);
     if (mourner) { narr(ctx, `Back inside, the house takes in the result.`); mourner.aired = ctx.spec.key; push(ctx, { k: 'dr', id: mourner.id, lines: mourner.lines, ref: s.diaries.indexOf(mourner) }); }
@@ -944,7 +951,7 @@ function doubleEviction(ctx, w) {
   const evv = by.find(p => p.type === 'evictionVoting');
   if (evv) { const d = evv.data; event(ctx, 'Second Live Vote', { lines: [...d.voterOrder.map(v => ({ sp: v, t: `I vote to evict ${n(s, d.votes[v])}.` })), ...(d.tie ? [{ sp: d.hoh, t: `I vote to evict ${n(s, d.tieVote)}.` }] : [])] }); }
   const ev = by.find(p => p.type === 'eviction');
-  if (ev) { host(ctx, `By a vote of ${ev.data.vote.replace(' Vote', '')}, ${N(s, ev.data.evicted)}, you have been evicted from the Big Brother house.${ev.data.fate === 'jury' ? ' You will be a member of the jury.' : ''}`); push(ctx, { k: 'scene', day: ev.day, time: 'Live', summary: `${n(s, ev.data.evicted)} has seconds to say goodbye.`, lines: [{ sp: ev.data.evicted, t: rng.pick([`That was the fastest week of my life. Love you guys.`, `Are you kidding me? Okay. Okay. Bye!`]) }] }); ctx.highlights.push(`${n(s, ev.data.evicted)} was evicted in the double eviction`); }
+  if (ev) { host(ctx, `By a vote of ${ev.data.vote.replace(' Vote', '')}, ${F(s, ev.data.evicted)}, you have been evicted from the Big Brother house.${ev.data.fate === 'jury' ? ' You will be a member of the jury.' : ''}`); push(ctx, { k: 'scene', day: ev.day, time: 'Live', summary: `${n(s, ev.data.evicted)} has seconds to say goodbye.`, lines: [{ sp: ev.data.evicted, t: rng.pick([`That was the fastest week of my life. Love you guys.`, `Are you kidding me? Okay. Okay. Bye!`]) }] }); ctx.highlights.push(`${n(s, ev.data.evicted)} was evicted in the double eviction`); }
   cliff(ctx, `Two houseguests gone in one night. The game will never be the same.`);
 }
 
@@ -1030,7 +1037,7 @@ function finale(ctx) {
   if (fe) {
     act(ctx, 'The Final Eviction');
     event(ctx, 'One Vote', { lines: [{ sp: fe.data.hoh, t: `This is the hardest decision I've made all summer. ${n(s, fe.data.taken)}, I'm taking you to the end. I vote to evict ${n(s, fe.data.evicted)}.` }] });
-    host(ctx, `${N(s, fe.data.evicted)}, you have been evicted. You will be the final member of the jury.`);
+    host(ctx, `${F(s, fe.data.evicted)}, you have been evicted. You will be the final member of the jury.`);
   }
   const jv = page(ctx, 'juryVote');
   if (jv) {
@@ -1079,11 +1086,12 @@ function finale(ctx) {
       return { sp: j, t: `${why} I vote for ${F} to win Big Brother.` };
     });
     event(ctx, 'Jury Votes', { lines });
-    host(ctx, `By a vote of ${d.tally[d.winner]}-${d.tally[d.runnerUp]}, ${N(s, d.winner)}, you are the winner of Big Brother!`);
+    host(ctx, `By a vote of ${d.tally[d.winner]}-${d.tally[d.runnerUp]}, ${F(s, d.winner)}, you are the winner of Big Brother!`);
+    host(ctx, `Your runner-up is ${F(s, d.runnerUp)}!`);
     ctx.highlights.push(`${n(s, d.winner)} won Big Brother`);
   }
   const afh = page(ctx, 'afh');
-  if (afh) host(ctx, `America's Favorite Houseguest is... ${N(s, afh.data.winner)}!`);
+  if (afh) host(ctx, `America's Favorite Houseguest is... ${F(s, afh.data.winner)}!`);
 }
 
 // What each player has riding on a competition, read from the game state.
