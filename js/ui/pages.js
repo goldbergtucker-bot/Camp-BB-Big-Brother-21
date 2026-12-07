@@ -2,17 +2,22 @@
 import { escapeHtml as e, ordinal, listNames } from '../core/util.js';
 import { compCategories } from '../seasons/bb21.js';
 import { POWER_TEXT } from '../twists/bb21.js';
+import { nameOf } from '../core/names.js';
 
 let S = null; // current season during a render
-const nm = id => e(S.cast[id]?.name ?? '?');
-const nk = id => e(S.cast[id]?.nickname ?? '?');
+// Names: the display name everywhere (nameOf 'short'); full names only for formal results
+// (evictions, winner, runner-up, America's Favorite, final placements) and the cast pages.
+const nm = id => e(nameOf(S, id, 'short'));
+const nk = nm;
+const fm = id => e(nameOf(S, id, 'formal'));
 
-export function portrait(s, id, lines = [], cls = '', attrs = '') {
+export function portrait(s, id, lines = [], cls = '', attrs = '', ctx = 'short') {
   const h = s.cast[id];
+  if (!h) return '';
   const extra = lines.filter(Boolean).map(l => `<div class="sub">${l}</div>`).join('');
-  return `<div class="hg ${cls}" ${attrs}><img src="${h.portrait}" alt="${e(h.name)}">${e(h.name)}${extra}</div>`;
+  return `<div class="hg ${cls}" ${attrs}><img src="${h.portrait}" alt="${e(nameOf(s, id, 'full'))}">${e(nameOf(s, id, ctx))}${extra}</div>`;
 }
-const P = (id, lines, cls, attrs) => portrait(S, id, lines, cls, attrs);
+const P = (id, lines, cls, attrs, ctx) => portrait(S, id, lines, cls, attrs, ctx);
 const grid = (ids, linesFn = () => [], cls = '') => `<div class="grid">${ids.map(id => P(id, linesFn(id), cls)).join('')}</div>`;
 const strategy = (html) => S.settings.showStrategy ? `<div class="strategy"><b>Behind the scenes:</b> ${html}</div>` : '';
 
@@ -97,7 +102,7 @@ const R = {
       ${compHeader(d.comp)}
       ${resultsTable(d.result)}
       <div class="grid">${P(d.loser, ['Out of the game — for now'], 'big out')}</div>
-      <p>${nm(d.loser)} was the last camper out of the woods and does not re-enter the house. They will wait in <b>Camp Comeback</b>.</p>`;
+      <p>${fm(d.loser)} was the last camper out of the woods and does not re-enter the house. They will wait in <b>Camp Comeback</b>.</p>`;
   },
 
   competition(pg) {
@@ -223,8 +228,8 @@ const R = {
     const fate = d.fate === 'comeback' ? `${nk(d.evicted)} is evicted — but heads upstairs to <b>Camp Comeback</b>, where they will stay in the house and wait for a chance to return.`
       : d.fate === 'jury' ? `${nk(d.evicted)} finishes in ${ordinal(d.placement)} place and becomes a member of the jury.`
         : `${nk(d.evicted)} finishes in ${ordinal(d.placement)} place.`;
-    return `<div class="grid">${P(d.evicted, [d.vote, d.fate === 'comeback' ? 'Camp Comeback' : `${ordinal(d.placement)} Place`], 'big out')}</div>
-      <p>${d.tie ? `By the Head of Household's tie-breaking vote` : `By a vote of ${e(d.vote.replace(' Vote', ''))}`}, ${nm(d.evicted)} has been evicted from the Big Brother house.</p><p>${fate}</p>`;
+    return `<div class="grid">${P(d.evicted, [d.vote, d.fate === 'comeback' ? 'Camp Comeback' : `${ordinal(d.placement)} Place`], 'big out', '', 'formal')}</div>
+      <p>${d.tie ? `By the Head of Household's tie-breaking vote` : `By a vote of ${e(d.vote.replace(' Vote', ''))}`}, ${fm(d.evicted)} has been evicted from the Big Brother house.</p><p>${fate}</p>`;
   },
 
   fieldTrip(pg) {
@@ -247,8 +252,8 @@ const R = {
     const d = pg.data;
     return `<div class="grid">${P(d.hoh, ['Final Head of Household'], 'big')}</div>
       <p>As the Final Head of Household, ${nm(d.hoh)} casts the sole vote to evict.</p>
-      <div class="grid">${P(d.taken, ['Final Two'])}${P(d.evicted, ['Evicted', '3rd Place'], 'out')}</div>
-      <p>${nm(d.hoh)} votes to evict <b>${nm(d.evicted)}</b> and takes ${nm(d.taken)} to the Final Two. ${nk(d.evicted)} becomes the final member of the jury.</p>
+      <div class="grid">${P(d.taken, ['Final Two'])}${P(d.evicted, ['Evicted', '3rd Place'], 'out', '', 'formal')}</div>
+      <p>${nm(d.hoh)} votes to evict <b>${fm(d.evicted)}</b> and takes ${nm(d.taken)} to the Final Two. ${nk(d.evicted)} becomes the final member of the jury.</p>
       ${strategy(`${nk(d.hoh)} believed they had about a ${Math.round(d.predicted * 100)}% chance of winning against ${nk(d.taken)}.`)}`;
   },
 
@@ -257,15 +262,15 @@ const R = {
     let html = `<div class="grid">${d.finalists.map(f => P(f, ['Finalist'], 'big')).join('')}</div><p>The jury votes for a winner:</p><div class="grid">`;
     html += d.order.map(j => P(j, [`votes for ${nk(d.votes[j])}`], 'small')).join('') + '</div>';
     html += `<p>${d.finalists.map(f => `${nk(f)}: ${d.tally[f]}`).join(' &nbsp;·&nbsp; ')}</p>
-      <div class="grid">${P(d.winner, ['Winner'], 'big')}</div>
-      <p>By a vote of ${d.tally[d.winner]}-${d.tally[d.runnerUp]}, <b>${nm(d.winner)}</b> has won ${e(S.name)}!</p>`;
+      <div class="grid">${P(d.winner, ['Winner'], 'big', '', 'formal')}${d.runnerUp ? P(d.runnerUp, ['Runner Up'], '', '', 'formal') : ''}</div>
+      <p>By a vote of ${d.tally[d.winner]}-${d.tally[d.runnerUp]}, <b>${fm(d.winner)}</b> has won ${e(S.name)}! ${fm(d.runnerUp)} is the runner-up.</p>`;
     return html;
   },
 
   afh(pg) {
     const d = pg.data;
-    return `<div class="grid">${P(d.winner, ["America's Favorite"], 'big')}</div>
-      <p>${nm(d.winner)} is America's Favorite Houseguest!</p>
+    return `<div class="grid">${P(d.winner, ["America's Favorite"], 'big', '', 'formal')}</div>
+      <p>${fm(d.winner)} is America's Favorite Houseguest!</p>
       <table class="results"><tr><th>Houseguest</th><th class="num">Popularity</th></tr>${d.top.map((x, i) => `<tr class="${i === 0 ? 'win' : ''}"><td><img src="${S.cast[x.id].portrait}">${nm(x.id)}</td><td class="num">${x.score}</td></tr>`).join('')}</table>`;
   },
 
@@ -274,21 +279,38 @@ const R = {
   },
 };
 
+// BrantSteele-style final placements: winner through 5th on top, 6th–11th in the middle, and the
+// first five out (12th–16th) on the bottom, each row centered. Other cast sizes keep five on top
+// and five on the bottom when there are enough people, with the rest in rows of up to six.
+export function placementRows(n) {
+  if (n <= 6) return [n];
+  if (n === 16) return [5, 6, 5];
+  if (n <= 11) return [5, n - 5];
+  const mid = n - 10, rows = [5];
+  for (let left = mid, k = Math.ceil(mid / 6); k > 0; k--) { const r = Math.ceil(left / k); rows.push(r); left -= r; }
+  rows.push(5);
+  return rows;
+}
 export function placementGrid(s, rows, result) {
   S = s;
-  const line = r => {
-    if (r.placement === 1) return ['Winner', `${result?.tally?.[r.id] ?? 0} Votes`];
-    if (r.placement === 2) return ['Runner Up', `${result?.tally?.[r.id] ?? 0} Votes`];
-    return [`${ordinal(r.placement)} Place`, e(r.note || '')];
+  const ordered = rows.slice().sort((a, b) => (a.placement ?? 99) - (b.placement ?? 99));
+  const label = r => {
+    if (r.placement === 1) return ['Winner', `${result?.tally?.[r.id] ?? 0} Vote${(result?.tally?.[r.id] ?? 0) === 1 ? '' : 's'}`];
+    if (r.placement === 2) return ['Runner Up', `${result?.tally?.[r.id] ?? 0} Vote${(result?.tally?.[r.id] ?? 0) === 1 ? '' : 's'}`];
+    return [`${ordinal(r.placement)} Place`, r.note || ''];
   };
-  const pattern = [5, 6, 5, 6, 5];
+  const cell = r => {
+    const h = s.cast[r.id];
+    if (!h) return '';
+    const [place, votes] = label(r);
+    return `<div class="pcell" data-place="${r.placement}"><img src="${h.portrait}" alt="${e(nameOf(s, r.id, 'full'))}"><div class="pname">${fm(r.id)}</div><div class="pplace">${e(place)}</div><div class="pvotes">${e(votes)}</div></div>`;
+  };
   let i = 0, html = '';
-  for (const n of pattern) {
-    if (i >= rows.length) break;
-    html += `<div class="grid">${rows.slice(i, i + n).map(r => P(r.id, line(r))).join('')}</div>`;
+  for (const n of placementRows(ordered.length)) {
+    html += `<div class="prow" data-count="${n}">${ordered.slice(i, i + n).map(cell).join('')}</div>`;
     i += n;
   }
-  if (result?.afh) html += `<p>America's Favorite Houseguest: <b>${nm(result.afh)}</b></p>`;
+  if (result?.afh) html += `<p class="pafh">America's Favorite Houseguest: <b>${fm(result.afh)}</b></p>`;
   return `<div class="placements">${html}</div>`;
 }
 
