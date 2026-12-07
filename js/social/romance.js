@@ -46,9 +46,13 @@ export function chemistry(s, a, b) {
 export function attraction(s, a, b) {
   if (!s.cast[a] || !s.cast[b] || a === b) return 0;
   const pa = romanceProfile(s, a);
+  // Not interested in romance at all (set in the profile): no attraction to anyone.
+  if (s.cast[a].romance?.interested === false) return 0;
   if (!pa.attractedTo.includes(s.cast[b].gender || 'NB')) return 0;
   if (isPlatonicPair(s, a, b)) return 0;
-  return chemistry(s, a, b) * (0.1 + pa.openness / 110);
+  // A configured crush is real attraction to that one person (still subject to the above).
+  const crush = (s.cast[a].romance?.crushOn || []).includes(b) ? 45 : 0;
+  return Math.min(100, chemistry(s, a, b) * (0.1 + pa.openness / 110) + crush);
 }
 
 export function isPlatonicPair(s, a, b) {
