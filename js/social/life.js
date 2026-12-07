@@ -12,6 +12,9 @@ import { activeIds, rankTargets } from '../game/minds.js';
 import { alliancesOf } from './alliances.js';
 import { myFamily } from './profile.js';
 import { seen, note, pairKey } from './ledger.js';
+import { attraction, canFlirt, romanceProfile } from './romance.js';
+import { logEvent, momentsBetween, irritate, eventsKnown, bestMemory, memoryOf } from './history.js';
+import { caseAgainst } from '../game/case.js';
 
 const n = (s, id) => s.cast[id].nickname;
 const prof = (s, id) => s.profiles?.[id];
@@ -20,6 +23,8 @@ const P = (s, rng, id, intent, vars) => ({ sp: id, t: phrase(s, rng, id, intent,
 const A = (t) => ({ sp: null, t });
 const likes = (s, id, k) => (prof(s, id)?.interests || []).includes(k);
 const has = (s, id, t) => s.cast[id].traits.includes(t);
+const cap1 = (t) => t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
+const lc1 = (t) => t && !/^I\b/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t;
 const PRON = { M: ['him', 'his', 'he'], F: ['her', 'her', 'she'], NB: ['them', 'their', 'they'] };
 const pr = (s, id, i) => (PRON[s.cast[id].gender] || PRON.NB)[i];
 
@@ -67,7 +72,7 @@ ACT.cards = { size: [3, 4], where: ['the kitchen table', 'the lounge', 'the back
     const cheater = g.find(x => s.cast[x].social.deception > 65);
     const w = g.slice().sort((a, b) => (s.cast[b].comp.mental + rng.normal(0, 25)) - (s.cast[a].comp.mental + rng.normal(0, 25)))[0];
     const lines = [A(`${g.map(x => n(s, x)).join(', ')} are playing ${game} at the table.`), P(s, rng, loudest(s, g), 'tease', { n: n(s, rng.pick(g.filter(x => x !== loudest(s, g)))) })];
-    if (cheater && rng.chance(0.45)) { const acc = rng.pick(g.filter(x => x !== cheater)); lines.push(L(s, rng, acc, `${n(s, cheater)}, I SAW that. Put the card back.`), P(s, rng, cheater, 'defend'), A('Everyone laughs. Nobody believes the defense.')); (s.memory[acc].annoy ||= {})[cheater] = ((s.memory[acc].annoy[cheater]) || 0) + 1; }
+    if (cheater && rng.chance(0.45)) { const acc = rng.pick(g.filter(x => x !== cheater)); lines.push(L(s, rng, acc, `${n(s, cheater)}, I SAW that. Put the card back.`), P(s, rng, cheater, 'defend'), A('Everyone laughs. Nobody believes the defense.')); irritate(s, acc, cheater, 2, ctx.day, `got caught sneaking a card during ${game} and swore up and down ${pr(s, cheater, 2)} didn't`, 'the kitchen table'); }
     lines.push(...drift(s, rng, ctx, g));
     lines.push(A(`${n(s, w)} wins the game.`), P(s, rng, w, 'winGame'), P(s, rng, rng.pick(g.filter(x => x !== w)), 'loseGame'));
     return { lines, summary: `${g.map(x => n(s, x)).join(', ')} play ${game}; ${n(s, w)} wins${cheater && lines.some(l => l.t.includes('SAW')) ? `, and ${n(s, cheater)} gets caught cheating` : ''}.`, fun: 4, winner: w };
@@ -210,10 +215,10 @@ ACT.pranks = { size: [2, 3], where: ['the bedrooms'], interest: 'pranks',
   play(s, rng, ctx, g) {
     const pr0 = g.find(x => likes(s, x, 'pranks')) || g[0];
     const victim = rng.pick(ctx.people.filter(x => !g.includes(x))) || g[1];
-    const prank = rng.pick(['short-sheet their bed', 'hide every one of their left shoes', 'replace their pillow with a bag of slop', 'put googly eyes on everything they own']);
+    const [prank, prankPast] = rng.pick([['short-sheet their bed', 'short-sheeted VICTIM\'s bed'], ['hide every one of their left shoes', 'hid every one of VICTIM\'s left shoes'], ['replace their pillow with a bag of slop', 'swapped VICTIM\'s pillow for a bag of slop'], ['put googly eyes on everything they own', 'put googly eyes on everything VICTIM owns']]);
     const mad = s.cast[victim].social.temperament < 40;
     const lines = [A(`${g.map(x => n(s, x)).join(' and ')} sneak into the bedroom to ${prank} — target: ${n(s, victim)}.`), A(`Later, ${n(s, victim)} finds it.`), mad ? P(s, rng, victim, 'annoyed') : P(s, rng, victim, 'laugh')];
-    if (mad) { (s.memory[victim].annoy ||= {})[pr0] = ((s.memory[victim].annoy[pr0]) || 0) + 4; } else bondEvent(s, victim, pr0, { fun: 3 }, ctx.day, null);
+    if (mad) { irritate(s, victim, pr0, 4, ctx.day, `${prankPast.replace('VICTIM', n(s, victim))} and thought it was hilarious`, 'the bedroom'); s.hist.events[s.hist.events.length - 1].textMe = `${prankPast.replace("VICTIM's", 'my').replace('VICTIM owns', 'I own').replace('VICTIM', 'me')} and thought it was hilarious`; } else bondEvent(s, victim, pr0, { fun: 3 }, ctx.day, null);
     return { lines, summary: `${g.map(x => n(s, x)).join(' and ')} prank ${n(s, victim)} (they ${prank}). ${mad ? `${n(s, victim)} is not amused.` : `${n(s, victim)} thinks it's hilarious.`}`, fun: 5 };
   } };
 ACT.basketball = { size: [2, 4], where: ['the backyard court'], interest: 'basketball',
@@ -253,7 +258,19 @@ export function personalTalk(s, rng, ctx, opts = {}) {
   const told = (s.disclosures ||= {})[teller] || [];
   const fresh = stories.filter(st => st.depth <= maxDepth && !told.some(t => t.id === st.id && listeners.every(l => t.to.includes(l))));
   if (!fresh.length) return null;
-  const st = rng.weighted(fresh, x => (x.depth === 3 ? 0.6 : 1) * (ctx.day <= 5 && x.depth === 1 ? 2 : 1));
+  // Stories nobody has heard yet come first. A story already told to someone else gets retold
+  // (that happens), but the feeds don't air the same words twice: it's shown as a retelling.
+  const neverTold = fresh.filter(st => !told.some(t => t.id === st.id));
+  const st = rng.weighted(neverTold.length ? neverTold : fresh, x => (x.depth === 3 ? 0.6 : 1) * (ctx.day <= 5 && x.depth === 1 ? 2 : 1));
+  const prior = told.find(t => t.id === st.id);
+  if (prior) {
+    const heard = prior.to.filter(x => s.cast[x]).map(x => n(s, x));
+    const l0 = listeners[0];
+    const lines = [A(`${n(s, teller)} tells ${listeners.map(l => n(s, l)).join(' and ')} the ${TOPIC_NOUN[st.topic] || 'story'} story — the same one ${heard.slice(0, 2).join(' and ') || 'others'} heard on Day ${prior.day}.`), ...storyResponse(s, rng, l0, teller, st)];
+    record(s, teller, st, listeners, ctx.day);
+    for (const l of listeners) bondEvent(s, teller, l, { intimacy: 2 + st.depth * 2 }, ctx.day, null, true, 0.6);
+    return { type: 'personal', topic: st.topic, teller, story: st.text, depth: st.depth, retold: true, who: [teller, ...listeners], where: 'house', summary: `${n(s, teller)} retells the ${TOPIC_NOUN[st.topic] || 'personal'} story to ${listeners.map(l => n(s, l)).join(', ')}; ${heard.length ? heard.join(' and ') + ' already heard it on Day ' + prior.day : 'others have heard it before'}.`, lines, drama: 0.6, tags: ['personal'] };
+  }
   const opener = { childhood: 'When I was a kid', family: 'So my family', career: 'Back home, at work', embarrassing: 'Okay, embarrassing story', dating: 'My dating life is a disaster', insecurity: 'Can I tell you something I don\'t really talk about?', hardship: 'I don\'t tell a lot of people this', ambition: 'You want to know what I actually want?', hobby: 'Okay, nerd confession' }[st.topic] || 'Can I tell you something?';
   const lines = [A(listeners.length > 1 ? `${n(s, teller)} is telling ${listeners.map(l => n(s, l)).join(', ')} a story ${ctx.lateNight ? 'late at night' : ''}.` : `${n(s, teller)} and ${n(s, listeners[0])} are talking ${ctx.lateNight ? 'in the dark' : 'one-on-one'}.`)];
   lines.push(L(s, rng, teller, `${opener}... ${st.text.charAt(0).toLowerCase() === st.text.charAt(0) || /^I\b|^My\b/.test(st.text) ? st.text : st.text}`, { mood: st.depth >= 3 ? 'sad' : 'neutral' }));
@@ -272,8 +289,9 @@ export function personalTalk(s, rng, ctx, opts = {}) {
   record(s, teller, st, listeners, ctx.day);
   for (const l of listeners) bondEvent(s, teller, l, { intimacy: 3 + st.depth * 4, fun: st.depth === 1 ? 2 : 0 }, ctx.day, `${n(s, teller)} told ${n(s, l)} about ${st.topic === 'hardship' || st.topic === 'insecurity' ? 'something personal' : 'their ' + st.topic}`, true, st.depth >= 3 ? 0.8 : 0.6);
   if (st.depth >= 3) bump(s, teller, 0.6, 'Opened up about something personal');
-  return { type: 'personal', topic: st.topic, who: [teller, ...listeners], where: ctx.lateNight ? 'late night' : 'house', summary: `${n(s, teller)} ${st.depth >= 3 ? 'opens up to' : 'tells'} ${listeners.map(l => n(s, l)).join(', ')} ${st.depth >= 3 ? 'about something personal' : `a story about ${st.topic === 'embarrassing' ? 'an embarrassing moment' : `${pr(s, teller, 1)} ${st.topic}`}`}: "${st.text.slice(0, 140)}${st.text.length > 140 ? '…' : ''}"`, lines, drama: st.depth >= 3 ? 1.9 : 0.8, tags: st.depth >= 3 ? ['emotional', 'personal'] : ['personal'] };
+  return { type: 'personal', topic: st.topic, teller, story: st.text, depth: st.depth, who: [teller, ...listeners], where: ctx.lateNight ? 'late night' : 'house', summary: `${n(s, teller)} ${st.depth >= 3 ? 'opens up to' : 'tells'} ${listeners.map(l => n(s, l)).join(', ')} ${st.depth >= 3 ? 'about something personal' : `a story about ${st.topic === 'embarrassing' ? 'an embarrassing moment' : `${pr(s, teller, 1)} ${st.topic}`}`}: "${st.text.slice(0, 140)}${st.text.length > 140 ? '…' : ''}"`, lines, drama: st.depth >= 3 ? 1.9 : 0.8, tags: st.depth >= 3 ? ['emotional', 'personal'] : ['personal'] };
 }
+const TOPIC_NOUN = { childhood: 'childhood', family: 'family', career: 'work', embarrassing: 'embarrassing', hardship: 'hardest-year', insecurity: 'insecurity', dating: 'dating', ambition: 'big-dream', hobby: 'hobby' };
 function record(s, id, st, to, day) {
   const list = ((s.disclosures ||= {})[id] ||= []);
   const ex = list.find(x => x.id === st.id);
@@ -329,31 +347,45 @@ function behindBack(s, rng, ctx) {
   const leaver = rng.weighted(pool, x => 1 + Math.max(0, -avgAff(s, x, pool)) / 10);
   const g = rng.sample(pool.filter(x => x !== leaver), Math.min(3, pool.length - 1), x => 1 + Math.max(0, -getRel(s, x, leaver).aff) / 15);
   if (g.length < 2) return null;
-  const [gBase, gripe] = rng.pick([['talk about the game every five minutes', 'talks about the game every five minutes'], ['act different depending on who is in the room', 'acts different depending on who is in the room'], ['laugh at everything the HOH says', 'laughs at everything the HOH says'], ['never help with dishes', 'never helps with dishes'], ['make every conversation about themselves', 'makes every conversation about themselves'], ['whisper with a different person every hour', 'whispers with a different person every hour']]);
+  // The complaint has to be true of the person: it comes from how they actually behave.
+  const opts = [];
+  if (has(s, leaver, 'superfan') || s.cast[leaver].social.strategic > 70) opts.push(['talk about the game every five minutes', 'talks about the game every five minutes']);
+  if (s.cast[leaver].social.deception > 62) opts.push(['act different depending on who is in the room', 'acts different depending on who is in the room']);
+  if (ctx.hoh && ctx.hoh !== leaver && getRel(s, leaver, ctx.hoh).aff > 45) opts.push([`laugh at everything ${n(s, ctx.hoh)} says now that ${n(s, ctx.hoh)} has the key`, `laughs at everything ${n(s, ctx.hoh)} says now that ${n(s, ctx.hoh)} has the key`]);
+  if (has(s, leaver, 'lazy')) opts.push(['never help with dishes', 'never helps with dishes']);
+  if (has(s, leaver, 'outgoing') || has(s, leaver, 'emotional')) opts.push(['make every conversation about themselves', 'makes every conversation about themselves']);
+  if (s.cast[leaver].social.social > 65 && s.cast[leaver].social.strategic > 55) opts.push(['whisper with a different person every hour', 'whispers with a different person every hour']);
+  const past = eventsKnown(s, g[0], e => e.kind === 'irritation' && e.actor === leaver && e.subject === g[0]).pop();
+  if (past) opts.push([`${past.text.replace(/^/, '')}`, `${past.text}`, past]);
+  if (!opts.length) return null;
+  const [gBase, gripe, inc] = opts[opts.length - 1][2] ? opts[opts.length - 1] : rng.pick(opts);
+  if (seen(s, `vent:${g[0]}>${leaver}:${gBase.slice(0, 20)}`, ctx.day, 30)) return null;
+  note(s, `vent:${g[0]}>${leaver}:${gBase.slice(0, 20)}`, ctx.day);
   const defender = g.slice(1).find(x => getRel(s, x, leaver).aff > 35);
-  const lines = [A(`${n(s, leaver)} leaves the kitchen. The second the door closes, ${n(s, g[0])} leans in.`), L(s, rng, g[0], rng.pick([`Okay, is it just me or does ${n(s, leaver)} ${gBase}?`, `Can I say something about ${n(s, leaver)}? ${n(s, leaver)} ${gripe}.`])), P(s, rng, g[1], defender === g[1] ? 'disagree' : 'agree')];
+  const lines = [A(`${n(s, leaver)} leaves the kitchen. The second the door closes, ${n(s, g[0])} leans in.`), inc ? L(s, rng, g[0], `Can I say something? Day ${inc.day}, ${n(s, leaver)} ${inc.textMe || inc.text}. And then acted like I was the problem for bringing it up.`) : L(s, rng, g[0], rng.pick([`Okay, is it just me or does ${n(s, leaver)} ${gBase}?`, `Can I say something about ${n(s, leaver)}? ${n(s, leaver)} ${gripe}.`])), P(s, rng, g[1], defender === g[1] ? 'disagree' : 'agree')];
   if (defender && defender !== g[1]) lines.push(L(s, rng, defender, `Come on. ${n(s, leaver)}'s my friend. Don't do that.`), A('Awkward silence.'));
   const overheard = rng.chance(0.15);
   if (overheard) {
     lines.push(A(`${n(s, leaver)} walks back in to grab a water bottle — and clearly heard the end of that.`), P(s, rng, leaver, 'annoyed'));
-    (s.memory[leaver].annoy ||= {})[g[0]] = ((s.memory[leaver].annoy[g[0]]) || 0) + 6;
+    irritate(s, leaver, g[0], 6, ctx.day, `trashed ${n(s, leaver)} in the kitchen the second ${pr(s, leaver, 2)} left the room`, 'the kitchen');
+    s.hist.events[s.hist.events.length - 1].textMe = `trashed me in the kitchen the second I left the room`;
     bondEvent(s, leaver, g[0], { betrayal: 6 }, ctx.day, `overheard ${n(s, g[0])} talking about them`, false);
   }
   for (const x of g) if (x !== defender) bondEvent(s, x, leaver, { fun: -2 }, ctx.day, null, false);
   if (defender) bondEvent(s, leaver, defender, { strategic: 2, intimacy: 1 }, ctx.day, `${n(s, defender)} defended ${n(s, leaver)} when others talked behind their back`, false);
-  return { type: 'gossip', who: g, about: leaver, where: 'the kitchen', summary: `As soon as ${n(s, leaver)} leaves the room, ${n(s, g[0])} complains that ${n(s, leaver)} ${gripe}.${defender ? ` ${n(s, defender)} defends ${n(s, leaver)}.` : ''}${overheard ? ` ${n(s, leaver)} walks back in and overhears.` : ''}`, lines, drama: overheard ? 2 : 1.1, tags: ['group', 'gossip'] };
+  return { type: 'gossip', who: g, about: leaver, where: 'the kitchen', summary: `As soon as ${n(s, leaver)} leaves the room, ${n(s, g[0])} complains ${inc ? `about Day ${inc.day}, when ${n(s, leaver)} ${inc.text}` : `that ${n(s, leaver)} ${gripe}`}.${defender ? ` ${n(s, defender)} defends ${n(s, leaver)}.` : ''}${overheard ? ` ${n(s, leaver)} walks back in and overhears.` : ''}`, lines, drama: overheard ? 2 : 1.1, tags: ['group', 'gossip'] };
 }
 const avgAff = (s, id, pool) => { const o = pool.filter(x => x !== id); return o.reduce((a, x) => a + getRel(s, x, id).aff, 0) / Math.max(1, o.length); };
 
 function choresFight(s, rng, ctx) {
   const g = rng.sample(ctx.people, Math.min(ctx.people.length, rng.int(3, 4)));
   if (g.length < 3) return null;
-  const issue = rng.pick(['a sink full of dishes nobody will claim', 'someone eating the last of the eggs', 'the thermostat', 'lights-out noise in the bedrooms', 'who keeps leaving wet towels on the floor']);
+  const [issue, did] = rng.pick([['a sink full of dishes nobody will claim', 'left a sink full of dishes and wouldn\'t own up to it'], ['someone eating the last of the eggs', 'ate the last of the eggs without asking'], ['the thermostat', 'kept cranking the thermostat down to sixty'], ['lights-out noise in the bedrooms', 'kept the whole room up after lights-out'], ['who keeps leaving wet towels on the floor', 'kept leaving wet towels on the bathroom floor']]);
   const blamed = g.find(x => has(s, x, 'lazy')) || rng.pick(g);
   const accuser = g.find(x => x !== blamed && (s.cast[x].social.temperament < 50 || has(s, x, 'confrontational'))) || g.find(x => x !== blamed);
   const third = g.find(x => x !== blamed && x !== accuser);
   const lines = [A(`It's about ${issue}.`), L(s, rng, accuser, `I'm not trying to be the house mom, but ${issue} is getting ridiculous.`), P(s, rng, blamed, 'defend'), P(s, rng, accuser, 'annoyed'), P(s, rng, third, rng.chance(0.5) ? 'topicChange' : 'agree')];
-  (s.memory[accuser].annoy ||= {})[blamed] = ((s.memory[accuser].annoy[blamed]) || 0) + 3;
+  irritate(s, accuser, blamed, 3, ctx.day, did, 'the kitchen');
   return { type: 'group', who: g, where: 'the kitchen', summary: `A small house dispute about ${issue}: ${n(s, accuser)} calls out ${n(s, blamed)}, and ${n(s, third)} tries to defuse it.`, lines, drama: 1.2, tags: ['group', 'friction'] };
 }
 
@@ -371,7 +403,7 @@ function homesick(s, rng, ctx) {
   const lines = [A(`${n(s, a)} is quiet at the kitchen counter, staring at nothing.`), P(s, rng, b, 'checkIn'), L(s, rng, a, rng.pick([`I just miss home. I keep thinking about ${myFamily(fam)}.`, `It's dumb. I just miss ${myFamily(fam)}. I don't even know what day it is out there.`, `Today's one of those days. I miss ${myFamily(fam)} so much it hurts.`]), { mood: 'sad' }), P(s, rng, b, 'comfort')];
   bondEvent(s, a, b, { intimacy: 6 }, ctx.day, `${n(s, b)} was there when ${n(s, a)} was homesick`);
   s.memory[a].mood = clamp(s.memory[a].mood + 8, -100, 100);
-  return { type: 'emotional', who: [a, b], where: 'the kitchen', summary: `${n(s, a)} gets homesick for ${pr(s, a, 1)} family back home; ${n(s, b)} sits with ${pr(s, a, 0)}.`, lines, drama: 1.2, tags: ['emotional'] };
+  return { type: 'emotional', kind: 'homesick', comforter: b, who: [a, b], where: 'the kitchen', summary: `${n(s, a)} gets homesick for ${pr(s, a, 1)} family back home; ${n(s, b)} sits with ${pr(s, a, 0)}.`, lines, drama: 1.2, tags: ['emotional'] };
 }
 
 function overwhelmed(s, rng, ctx) {
@@ -408,21 +440,34 @@ function friendshipMoment(s, rng, ctx) {
   mark(s, 'friendTalk', [a, b], ctx.day);
   const kindA = classify(s, a, b).kind;
   const opposite = ctx.active.includes(a) && ctx.active.includes(b) && !alliancesOf(s, a).some(al => al.members.includes(b)) && alliancesOf(s, a).length && alliancesOf(s, b).length;
-  const lines = [A(`${n(s, a)} and ${n(s, b)} are lying on the HOH stairs at 2 a.m.`)];
+  const A_ = n(s, a), B_ = n(s, b);
+  const mem = bestMemory(s, a, b, ctx.day - 1);
+  const memA = mem ? memoryOf(s, mem, a, b) : null;
+  const myAl = alliancesOf(s, a)[0], theirAl = alliancesOf(s, b)[0];
+  const onBlock = (ctx.noms || []).find(x => x === a || x === b);
+  const lines = [A(`${A_} and ${B_} are ${rng.pick(['sitting on the HOH stairs', 'sitting on the edge of the pool with their feet in the water', 'sharing a bowl of cereal on the kitchen floor', 'lying on the backyard turf, looking at the sky'])}.`)];
+  // A shared memory said to the other person's face ("You told me about...").
+  const toThem = (m) => m ? m.replace(new RegExp(`^${B_} and I `), 'You and I ').replace(new RegExp(`^${B_} `), 'You ').replace(new RegExp(`\\b${B_}\\b`, 'g'), 'you').replace(/\b(he|she) was\b/, 'you were') : m;
   let summary;
-  if (opposite) {
-    lines.push(L(s, rng, a, `Can we be honest? Our people don't trust each other. What happens to us if it comes down to it?`), L(s, rng, b, `I don't know. I hate that I don't know.`, { mood: 'sad' }), L(s, rng, a, `Whatever happens in the game, after this, you're stuck with me.`));
-    summary = `${n(s, a)} and ${n(s, b)} — close friends on opposite sides of the house — talk about what happens to their friendship if the game forces them apart.`;
-    bondEvent(s, a, b, { intimacy: 5 }, ctx.day, 'talked about the game threatening their friendship');
-  } else if (rng.chance(0.5) && ctx.day > 30) {
+  if (onBlock) {
+    const other = onBlock === a ? b : a, O = n(s, other), N = n(s, onBlock);
+    lines.push(L(s, rng, other, `If you go Thursday, I don't know who I talk to in here.`), L(s, rng, onBlock, memA && onBlock === a ? `Remember when ${lc1(toThem(memA).replace(/^You and I /, 'we ').replace(/ on Day \d+$/, ''))}? That was the first time I thought, okay, I have one real person in here.` : `Then make sure I don't go.`), L(s, rng, other, `I'm working on it. I've talked to everybody I can.`));
+    summary = `${O} and ${N} have a late-night talk about what happens if ${N} is evicted on Thursday${memA ? `; they look back to Day ${mem.day}` : ''}.`;
+    bondEvent(s, a, b, { intimacy: 5 }, ctx.day, `talked about ${N} possibly going home`);
+  } else if (opposite && myAl && theirAl) {
+    lines.push(L(s, rng, a, `Can I be honest? ${myAl.name || 'My people'} and ${theirAl.name || 'your people'} are going to collide. Probably soon.`), L(s, rng, b, `I know. I've been dreading it.`, { mood: 'sad' }), L(s, rng, a, memA ? `${cap1(toThem(memA))}. I'm not pretending that didn't happen just because of an alliance name.` : `Whatever happens in the game, after this, you're stuck with me.`), L(s, rng, b, `Promise me we don't lie to each other. Everybody else, fine. Not us.`));
+    summary = `${A_} and ${B_} — close friends in rival groups (${myAl.name || 'one alliance'} and ${theirAl.name || 'another'}) — agree not to lie to each other, whatever happens between their alliances.`;
+    bondEvent(s, a, b, { intimacy: 5, strategic: 2 }, ctx.day, 'agreed not to lie to each other despite being in rival groups');
+  } else if (memA) {
+    const kindA = classify(s, a, b).kind;
+    lines.push(L(s, rng, a, `Do you remember ${mem.day <= 3 ? 'the first week' : `Day ${mem.day}`}? ${cap1(toThem(memA).replace(/^You and I /, 'We ').replace(/ on Day \d+$/, ''))}.`), L(s, rng, b, rng.pick([`Of course I remember.`, `I think about that more than you'd guess.`, `That's when I knew you were my person in here.`])), L(s, rng, a, kindA === 'fun' ? `You're the reason I've laughed at all this week. I mean that.` : `I tell you things I don't tell anybody in here. That's not nothing.`));
+    summary = `Late at night, ${A_} and ${B_} look back on Day ${mem.day} (${memoryOf(s, mem, a, b).replace(new RegExp(`^${B_} and I `), `${B_} and ${A_} `).replace(/\bI\b/g, A_).replace(/\bme\b/g, A_).replace(/ on Day \d+$/, '')}) and talk about what the friendship means.`;
+    bondEvent(s, a, b, { intimacy: 5, fun: 2 }, ctx.day, 'talked about what the friendship means');
+  } else if (ctx.day > 30) {
     lines.push(L(s, rng, a, `After this, we're doing a road trip. ${prof(s, a)?.hometown?.split(',')[0] || 'My town'} to ${prof(s, b)?.hometown?.split(',')[0] || 'yours'}.`), L(s, rng, b, `Only if I control the music.`), P(s, rng, a, 'laugh'));
-    summary = `${n(s, a)} and ${n(s, b)} plan a road trip for after the show, from ${prof(s, a)?.hometown || 'one hometown'} to ${prof(s, b)?.hometown || 'the other'}.`;
+    summary = `${A_} and ${B_} plan a road trip for after the show, from ${prof(s, a)?.hometown || 'one hometown'} to ${prof(s, b)?.hometown || 'the other'}.`;
     bondEvent(s, a, b, { fun: 4, intimacy: 3 }, ctx.day, 'made plans for after the show');
-  } else {
-    lines.push(L(s, rng, a, kindA === 'fun' ? `You know you're the only reason I've laughed this week, right?` : `I don't say this a lot, but you're the person I trust most in here.`), L(s, rng, b, `Stop. You're going to make me cry on camera.`), A('They sit there a while longer.'));
-    summary = `Late at night, ${n(s, a)} tells ${n(s, b)} how much their friendship means — ${kindA === 'fun' ? "they're the person who keeps them laughing" : "they're the person they trust most"}.`;
-    bondEvent(s, a, b, { intimacy: 5, fun: 2 }, ctx.day, 'told each other what the friendship means');
-  }
+  } else return null;
   const x = bond(s, a, b);
   if (x.fun > 50 && !x.jokes.length && rng.chance(0.5)) {
     const joke = rng.pick([`"the raccoon"`, `"Have-Not Hotel"`, `"Captain Canoe"`, `"the slop sommelier"`, `the secret handshake`, `"lights out, losers"`]);
@@ -447,44 +492,116 @@ function guilt(s, rng, ctx) {
 }
 
 // ------------------------------------------------------------------ Romance
-function romance(s, rng, ctx) {
+function romance(s, rng, ctx) { return romanceScene(s, rng, ctx); }
+
+// Romance develops in stages, and only where someone is actually attracted to someone:
+//   noticing  — A admits to a friend that they're into B (and why: a real moment between them)
+//   flirting  — A flirts; B flirts back only if B is attracted to A too, otherwise B deflects
+//   one-sided — after being deflected, A talks it through (or decides to back off)
+//   showmance — both clearly into each other: they get together, the house reacts, anyone with
+//               feelings for either of them gets jealous
+//   strain    — an existing showmance hits the game (one is targeting the other's friend, or a
+//               nomination lands between them)
+export function romanceScene(s, rng, ctx) {
   const pool = ctx.people;
   const cands = [];
-  for (const a of pool) for (const b of pool) if (a !== b) {
-    const r = bond(s, a, b).romance;
-    const pull = r + (has(s, a, 'flirtatious') ? 15 : 0) + (getRel(s, a, b).aff > 30 ? 10 : 0) - (bond(s, a, b).betrayal);
-    if (pull > 18 && !seen(s, `rom:${pairKey(a, b)}`, ctx.day, 4)) cands.push({ a, b, pull });
+  for (const a of pool) for (const b of pool) if (a !== b && canFlirt(s, a, b)) {
+    if (seen(s, `rom:${a}>${b}`, ctx.day, 3)) continue;
+    const at = attraction(s, a, b), r = bond(s, a, b).romance;
+    cands.push({ a, b, pull: at + r / 2 + (getRel(s, a, b).aff > 25 ? 8 : 0) - bond(s, a, b).betrayal });
+  }
+  // Existing showmances under strain.
+  const pairs = pool.flatMap(a => pool.filter(b => a < b && s.rel[a]?.[b]?.type === 'showmance').map(b => [a, b]));
+  for (const [a, b] of pairs) {
+    if (seen(s, `strain:${pairKey(a, b)}`, ctx.day, 5)) continue;
+    const f = s.facts.find(f => !f.retired && f.kind === 'targetOf' && f.holder === a && pool.includes(f.target) && f.target !== b && getRel(s, b, f.target).aff > 45);
+    if (f) return showmanceStrain(s, rng, ctx, a, b, f.target);
   }
   if (!cands.length) return null;
-  const { a, b } = rng.weighted(cands, c => c.pull * novelty(s, 'flirt', [c.a, c.b], ctx.day));
-  note(s, `rom:${pairKey(a, b)}`, ctx.day);
+  const { a, b } = rng.weighted(cands, c => Math.max(1, c.pull) * novelty(s, 'flirt', [c.a, c.b], ctx.day));
+  note(s, `rom:${a}>${b}`, ctx.day);
   mark(s, 'flirt', [a, b], ctx.day);
-  const back = bond(s, b, a).romance + (has(s, b, 'flirtatious') ? 15 : 0) + getRel(s, b, a).aff / 3 + rng.normal(0, 10);
-  const lines = [A(`${n(s, a)} and ${n(s, b)} are ${rng.pick(['sharing a lounger by the pool', 'doing dishes side by side', 'lying on the hammock', 'sitting on the HOH stairs'])}.`), L(s, rng, a, rng.pick([`I saved you the good spoon. Don't make it weird.`, `You've been on my mind more than the game, which is a problem.`, `Is it just me or do you always end up next to me?`]))];
-  let summary;
-  if (back > 30) {
-    lines.push(L(s, rng, b, rng.pick([`It's not just you.`, `Maybe I like that you do that.`, `You're trouble. I know you're trouble.`])), A('They lean in. Long pause. Then laughter.'));
-    bondEvent(s, a, b, { romance: 10, fun: 3 }, ctx.day, 'flirted and it was mutual');
-    summary = `${n(s, a)} and ${n(s, b)} flirt, and it's clearly mutual.`;
+  const ra = bond(s, a, b).romance, back = attraction(s, b, a), rb = bond(s, b, a).romance;
+  const A_ = n(s, a), B_ = n(s, b);
+  const moment = bestMemory(s, a, b, ctx.day);
+  const sharedI = (prof(s, a)?.interests || []).filter(x => (prof(s, b)?.interests || []).includes(x));
+  const mem = moment ? memoryOf(s, moment, a, b) : null;
+  const because = mem ? `ever since ${mem.replace(new RegExp(`^${B_} and I `), `${B_} and I `)}` : sharedI.length ? `because we can talk about ${INTEREST_TALK[sharedI[0]] || sharedI[0]} for hours` : `because ${B_} makes me laugh without even trying`;
+
+  // Stage 1: noticing — told to a friend, not to B. Feelings need a few days and something real.
+  if (ra < 15 && !(s.crushes ||= {})[`${a}>${b}`]) {
+    if (ctx.day < 4 || !moment) return null;
+    s.crushes[`${a}>${b}`] = ctx.day;
+    const friend = pool.filter(x => x !== a && x !== b).sort((x, y) => (bond(s, a, y).intimacy + getRel(s, a, y).trust) - (bond(s, a, x).intimacy + getRel(s, a, x).trust))[0];
+    if (!friend) return null;
+    const F = n(s, friend);
+    const careful = s.cast[a].social.strategic > 65;
+    const lines = [A(`${A_} and ${F} are ${rng.pick(['folding laundry', 'lying on the backyard turf', 'sitting on the kitchen counter', 'brushing their teeth side by side'])}.`),
+      L(s, rng, a, rng.pick([`Can I tell you something embarrassing? I think I have a thing for ${B_}.`, `Okay, don't make a face. ${B_}. I kind of like ${B_}.`, `I need to say this out loud to somebody: I'm into ${B_}.`])),
+      L(s, rng, friend, getRel(s, friend, b).aff < -10 ? `${B_}? Out of everybody in this house?` : rng.pick([`I knew it. You light up whenever ${B_} walks in.`, `Since when?`, `Oh no. Oh, this is going to be a whole thing.`])),
+      L(s, rng, a, `I don't know. It's been building ${because}.`),
+      careful ? L(s, rng, a, rng.pick([`And I know a showmance is a target on both our backs. That's why I'm telling you and nobody else.`, `If the house finds out, ${B_} and I both become a pair, and pairs go home. So — vault.`])) : L(s, rng, a, rng.pick([`I'm not doing anything about it. Probably.`, `I'm going to say something. Maybe tonight. Maybe never.`, `Don't tell ${B_}. I mean it.`])),
+      L(s, rng, friend, back >= 32 ? rng.pick([`For what it's worth, ${B_} looks at you too.`, `I've seen how ${B_} looks at you when you're not paying attention.`]) : romanceProfile(s, b).openness < 25 ? `${B_} told me ${pr(s, b, 2)}'s here to play, not to date. Just so you know.` : !romanceProfile(s, b).attractedTo.includes(s.cast[a].gender) ? `I love you, but I don't think you're ${B_}'s type. At all.` : `Just... go slow. I can't read ${B_} on this at all.`)];
+    bondEvent(s, a, b, { romance: 8 }, ctx.day, `${A_} admitted to ${F} having feelings for ${B_}`, false);
+    bondEvent(s, a, friend, { intimacy: 3 }, ctx.day, null);
+    logEvent(s, { day: ctx.day, kind: 'crushConfided', actor: a, subject: b, who: [a, friend], tone: 'romance', text: `${A_} told ${F} about having feelings for ${B_}`, data: { friend } });
+    return { type: 'flirt', stage: 'noticing', who: [a, friend], about: b, where: 'house', summary: `${A_} admits to ${F} having a crush on ${B_} — it's been building ${because.replace(/\bI\b/g, A_).replace(/\bme\b/g, A_).replace(/\bwe\b/, 'they')}. ${F} ${back >= 32 ? `thinks ${B_} feels it too` : `isn't so sure ${B_} feels the same`}.`, lines, drama: 1.2, tags: ['showmance'] };
+  }
+  // Stage 2/3: flirting, mutual or not.
+  const setting = rng.pick([['sharing a lounger by the pool', 'the pool'], ['doing dishes side by side', 'the kitchen'], ['swinging in the hammock', 'the hammock'], ['sitting on the HOH stairs', 'the HOH stairs'], ['playing cards one-on-one', 'the backyard table']]);
+  const opener = ra < 35 ? rng.pick([`You know you're the only one in here who laughs at my jokes.`, `I saved you the good spoon. Don't make it weird.`, `Is it just me, or do you always end up next to me?`, `You were really good in that last comp. I noticed.`]) : rng.pick([`You've been on my mind more than the game, which is a problem.`, `If this were the real world, I'd have asked you out by now.`, `I keep finding reasons to be in the same room as you.`]);
+  const lines = [A(`${A_} and ${B_} are ${setting[0]}.`), L(s, rng, a, opener)];
+  let summary, stage;
+  if (back >= 32 && rb + rng.normal(0, 8) > ra * 0.4 - 5) {
+    lines.push(L(s, rng, b, rb < 25 ? rng.pick([`...It's not just you.`, `Maybe I like that you do that.`, `You're trouble. I know you're trouble.`]) : rng.pick([`I was wondering when you'd say something.`, `Same. And I hate that it's true.`, `Okay, so we're doing this?`])), A(rb < 25 ? 'They hold eye contact a second too long. Then both laugh.' : 'They lean in. Long pause.'));
+    bondEvent(s, a, b, { romance: 9, fun: 2 }, ctx.day, `${A_} and ${B_} flirted, and it was mutual`, false);
+    bondEvent(s, b, a, { romance: 9, fun: 2 }, ctx.day, null, false);
+    stage = 'mutual';
+    summary = `${A_} flirts with ${B_} while ${setting[0]}, and ${B_} flirts right back.`;
+    logEvent(s, { day: ctx.day, kind: 'flirt', actor: a, subject: b, who: [a, b], where: setting[1], tone: 'romance', text: `${A_} and ${B_} flirted ${setting[0].replace(/^(sharing|doing|swinging|sitting|playing)/, 'while $1')}` });
     if (bond(s, a, b).romance > 45 && bond(s, b, a).romance > 45 && s.rel[a][b].type !== 'showmance') {
       s.rel[a][b].type = 'showmance'; s.rel[b][a].type = 'showmance';
       lines.push(A('They kiss. The house officially has a showmance.'));
-      summary = `${n(s, a)} and ${n(s, b)} kiss — it's officially a showmance.`;
+      stage = 'showmance';
+      summary = `${A_} and ${B_} kiss — after days of building, it's officially a showmance.`;
       bump(s, a, 0.8, 'Showmance'); bump(s, b, 0.8, 'Showmance');
-      // Jealousy: someone else who had feelings for either.
-      for (const x of pool) if (x !== a && x !== b && (bond(s, x, a).romance > 35 || bond(s, x, b).romance > 35)) {
-        const crush = bond(s, x, a).romance > 35 ? a : b;
+      logEvent(s, { day: ctx.day, kind: 'showmance', actor: a, subject: b, who: [a, b], tone: 'romance', text: `${A_} and ${B_} kissed and became a showmance` });
+      for (const x of pool) if (x !== a && x !== b && (bond(s, x, a).romance > 30 || bond(s, x, b).romance > 30)) {
+        const crush = bond(s, x, a).romance > 30 ? a : b;
         raiseConflict(s, x, crush === a ? b : a, 'jealousy', ctx.day, { severity: 20 });
         s.memory[x].mood = clamp(s.memory[x].mood - 25, -100, 100);
+        logEvent(s, { day: ctx.day, kind: 'jealousy', actor: crush === a ? b : a, subject: x, who: [x], tone: 'neg', text: `got together with ${n(s, crush)}, who ${n(s, x)} had feelings for`, textMe: `got together with ${n(s, crush)}, and I had feelings for ${n(s, crush)}` });
       }
     }
   } else {
-    lines.push(L(s, rng, b, rng.pick([`Ha. You're sweet.`, `Okay, buddy.`, `I think you're reading into it.`])), A(`${n(s, b)} changes the subject. ${n(s, a)} doesn't seem to notice — or pretends not to.`));
-    bondEvent(s, a, b, { romance: 5 }, ctx.day, 'flirted; it was not returned', false);
-    bondEvent(s, b, a, { fun: 2 }, ctx.day, null, false);
-    summary = `${n(s, a)} flirts with ${n(s, b)}, who gently deflects. The feelings look one-sided.`;
+    const kind = back <= 0 ? 'notInterested' : 'notYet';
+    lines.push(L(s, rng, b, kind === 'notInterested' ? rng.pick([`Ha. You're sweet.`, `Okay, buddy.`, `I think you're reading into it.`, `You're like a brother to me, you know that?`]) : rng.pick([`Ha. Maybe. Ask me again after jury.`, `I'm trying really hard to stay focused in here.`])), A(`${B_} changes the subject. ${A_} ${s.cast[a].social.temperament < 45 ? 'goes quiet' : 'laughs it off'}.`));
+    bondEvent(s, a, b, { romance: 3 }, ctx.day, `${A_} flirted with ${B_}; it wasn't returned`, false);
+    s.memory[a].mood = clamp(s.memory[a].mood - 6, -100, 100);
+    stage = 'oneSided';
+    summary = `${A_} flirts with ${B_} while ${setting[0]}; ${B_} ${kind === 'notInterested' ? 'gently makes it clear it isn\'t mutual' : 'deflects, saying the game comes first'}.`;
+    logEvent(s, { day: ctx.day, kind: 'deflected', actor: b, subject: a, who: [a, b], tone: 'romance', text: `${B_} deflected when ${A_} flirted`, data: { kind } });
   }
-  return { type: 'flirt', who: [a, b], where: 'house', summary, lines, drama: 1.3, tags: ['showmance'] };
+  return { type: 'flirt', stage, who: [a, b], where: setting[1], summary, lines, drama: stage === 'showmance' ? 2.4 : 1.3, tags: ['showmance'] };
+}
+
+const INTEREST_TALK = { chess: 'chess openings', cards: 'card games', boardGames: 'board games', pool: 'pool', wordGames: 'word games', trivia: 'useless trivia', cooking: 'food', baking: 'baking', workout: 'training', yoga: 'yoga', swimming: 'swimming', sunbathing: 'nothing at all by the pool', singing: 'music', dancing: 'dancing', crafts: 'art', storytelling: 'stories from home', pranks: 'prank ideas', basketball: 'basketball', makeovers: 'hair and makeup', napping: 'naps' };
+
+function showmanceStrain(s, rng, ctx, a, b, friendOfB) {
+  note(s, `strain:${pairKey(a, b)}`, ctx.day);
+  const A_ = n(s, a), B_ = n(s, b), F = n(s, friendOfB);
+  const why = caseAgainst(s, a, friendOfB, ctx.day)[0];
+  const lines = [A(`${A_} and ${B_} are whispering in ${rng.pick(['the hammock', 'the storage room', 'bed'])}.`),
+    L(s, rng, a, `I need you to hear me out about ${F} before you get mad.`),
+    why ? L(s, rng, a, `${why.first}`) : L(s, rng, a, `${F} is a problem for us. For both of us.`),
+    L(s, rng, b, getRel(s, b, friendOfB).aff > 60 ? `${F} is my best friend in here. You can't ask me to do that.` : `I hear you. I just don't love it.`),
+    L(s, rng, a, rng.pick([`I'm not asking you to do anything. I'm asking you not to warn ${F}.`, `If it's ${F} or one of us, I'm picking us.`])),
+    A(`${B_} doesn't answer right away.`)];
+  const keeps = getRel(s, b, a).aff + bond(s, b, a).romance > getRel(s, b, friendOfB).aff + 30;
+  if (!keeps) { bondEvent(s, b, a, { romance: -6, strategic: -4 }, ctx.day, `${A_} wanted ${F} out, and ${B_} couldn't go along with it`); lines.push(L(s, rng, b, `I can't. Don't put me in the middle of this.`)); }
+  else lines.push(L(s, rng, b, `...Okay. I won't say anything. But I'm not voting ${F} out myself.`));
+  logEvent(s, { day: ctx.day, kind: 'showmanceStrain', actor: a, subject: b, who: [a, b], tone: 'game', text: `${A_} told ${B_} that ${F} needs to go${why ? ` (${why.pred})` : ''}; ${B_} ${keeps ? 'reluctantly agreed to stay quiet' : 'refused to go along'}` });
+  return { type: 'flirt', stage: 'strain', who: [a, b], about: friendOfB, where: 'private', summary: `Showmance tension: ${A_} tells ${B_} that ${F} has to go${why ? ` — ${why.pred.replace(new RegExp(`^`), `${A_} `)}` : ''}. ${F} is ${B_}'s close friend; ${B_} ${keeps ? 'reluctantly agrees not to warn ' + F : 'refuses to be part of it'}.`, lines, drama: 2.2, tags: ['showmance', 'strategy'], target: friendOfB };
 }
 
 // ------------------------------------------------------------------ Solo moments
@@ -503,9 +620,9 @@ export function lifeScene(s, rng, ctx, slot) {
   ctx.lateNight = late;
   const kinds = {
     activity: late ? 0.6 : 3.2, personal: late ? 3 : 1.6, group: late ? 0.6 : 1.6, groupStory: late ? 1.2 : 0.3,
-    emotional: 1.1 + ctx.sad.length * 0.4, friendship: late ? 1.4 : 0.4, romance: late ? 1.3 : 0.6, solo: late ? 0.2 : 0.7, guilt: (s.guiltQueue || []).length ? 1.5 : 0,
+    emotional: 1.1 + ctx.sad.length * 0.4, friendship: late ? 1.4 : 0.4, romance: late ? 0.9 : 0.4, solo: late ? 0.2 : 0.7, guilt: (s.guiltQueue || []).length ? 1.5 : 0,
   };
-  const CAP = { activity: 14, personal: 5, group: 3, groupStory: 1, emotional: 2, friendship: 2, romance: 3, solo: 3, guilt: 1 };
+  const CAP = { activity: 14, personal: 5, group: 3, groupStory: 1, emotional: 2, friendship: 2, romance: 2, solo: 3, guilt: 1 };
   const used = (ctx.lifeUsed ||= {});
   for (const k of Object.keys(kinds)) if ((used[k] || 0) >= CAP[k]) kinds[k] = 0;
   if (!Object.values(kinds).some(v => v > 0)) return null;
