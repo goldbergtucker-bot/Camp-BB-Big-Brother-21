@@ -6,6 +6,7 @@ import { defaultCast } from '../js/cast/defaults.js';
 import { newSeasonState } from '../js/game/state.js';
 import { proceed } from '../js/game/engine.js';
 import { enhanceFeedDay, scenePacket } from '../js/narrative/ai.js';
+import { allRegistered } from '../js/narrative/registry.js';
 
 const s = newSeasonState({ setup: { cast: defaultCast() }, config: BB21, seed: 21 });
 while (!s.finished && s.weekIndex < 3) proceed(s);
@@ -30,5 +31,10 @@ await run([{ sp: a, t: `Can you believe this house?` }, { sp: b, t: `Honestly, n
 await run([{ sp: a, t: `${nick(others[0])} wants ${nick(others[1])} out. Everybody knows.` }, { sp: b, t: 'Wow.' }], 'a confident claim the speaker never learned is rejected', false);
 await run([{ sp: a, t: `If I go home, I hope there's a Camp Comeback.` }, { sp: b, t: 'No idea.' }], 'naming a twist before it is announced (Camp Comeback, on Day 2) is rejected', false);
 await run([{ sp: others[0], t: 'Hi guys.' }, { sp: a, t: 'Hey.' }], 'a speaker who is not in the scene is rejected', false);
+// Season-wide uniqueness applies to AI dialogue too.
+const old = allRegistered(s).find(r => r.src === 'feed' && r.text.split(' ').length >= 7 && r.day < 2);
+if (old) await run([{ sp: a, t: old.text.replace(/\b[A-Z][a-z]+\b/g, w => (Object.values(s.cast).some(c => c.nickname === w) ? nick(b) : w)) }, { sp: b, t: 'Yeah.' }], 'a line recycled from earlier in the season (names swapped) is rejected', false);
+await run([{ sp: a, t: `Not one of them would lift a finger for me, honestly.` }, { sp: b, t: 'Wow.' }], 'a blacklisted stock expression is rejected', false);
+check(Array.isArray(packet.alreadySaid), 'packet lists what these people already said this season');
 console.log(failures ? `${failures} failure(s)` : 'AI validation: all checks passed');
 process.exit(failures ? 1 : 0);
