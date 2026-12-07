@@ -25,6 +25,9 @@ import { diarySession } from './diary.js';
 import { inHouse, validateDiary, validateFeedEntry, timeline } from '../game/continuity.js';
 import { compScene } from './compplay.js';
 import { styleOf } from './phrases.js';
+import { caseAgainst, voicedReason } from '../game/case.js';
+import { relationshipNotes, grievanceNote } from './recall.js';
+import { bestMemory, memoryOf } from '../social/history.js';
 
 const n = (s, id) => s.cast[id]?.nickname || '?';
 const N = (s, id) => s.cast[id]?.name || '?';
@@ -129,7 +132,7 @@ function feedPool(ctx, from = Math.max(ctx.from, ctx.lo ?? -1), to = Math.min(ct
   const out = [];
   for (const f of ctx.s.feeds) {
     if (f.week !== week || f.day < from || f.day > to) continue;
-    f.entries.forEach((e, i) => { const key = f.day + ':' + i; if (!ctx.used[key]) out.push({ e, day: f.day, i, key }); });
+    f.entries.forEach((e, i) => { const key = f.day + ':' + i; if (!ctx.used[key] && !(e.airedIn && e.airedIn !== ctx.spec.key)) out.push({ e, day: f.day, i, key }); });
   }
   return out;
 }
@@ -139,6 +142,7 @@ function airScene(ctx, x, intro) {
   if (ctx.sigs.has(sig(x))) { ctx.used[x.key] = true; return false; }
   ctx.sigs.add(sig(x));
   ctx.used[x.key] = true;
+  x.e.airedIn = ctx.spec.key;
   if (intro) narr(ctx, intro);
   // The scene's dialogue stays in the feed record (s.feeds); the episode keeps a reference to it,
   // so the feed and the broadcast can never disagree about what was said.
@@ -156,7 +160,11 @@ function airRemaining(ctx) {
   const pool = feedPool(ctx).filter(x => !(x.e.type === 'update' && SKIP_UPDATE.has(x.e.kind)) && !ctx.sigs.has(sig(x)))
     .sort((a, b) => a.day - b.day || a.e.hour - b.e.hour);
   let curDay = null;
+  // A long episode leaves the everyday scenes from the last day of its window for the next
+  // episode (whose window starts there), instead of over-filling this one.
+  const EVERYDAY = new Set(['activity', 'personal', 'group', 'chat', 'cooking', 'workout', 'hangout', 'joke', 'smalltalk', 'solo', 'chores', 'friendship', 'emotional', 'flirt']);
   for (const x of pool) {
+    if (EVERYDAY.has(x.e.type) && x.day >= ctx.to && ctx.spec.kind !== 'finale' && words(s, ctx.segs) > EP_MIN_WORDS * 1.12) continue;
     if (x.day !== curDay) {
       curDay = x.day;
       act(ctx, `Day ${x.day}${ctx.dayTitles?.[x.day] ? ' — ' + ctx.dayTitles[x.day] : ''}`);
@@ -730,6 +738,26 @@ function exitInterview(ctx, ev, d) {
   if (root && root !== boss && getRel(s, ev, root).aff > 25) { lines.push({ sp: null, t: `JULIE: Who are you rooting for now?` }); lines.push({ sp: ev, t: `${n(s, root)}. ${bond(s, ev, root).intimacy > 30 ? `${n(s, root)} was my person in there.` : `${n(s, root)} never lied to me.`}` }); }
   const c = (s.conflicts || []).filter(x => (x.a === ev || x.b === ev) && act.includes(x.a === ev ? x.b : x.a)).sort((a, b) => b.intensity - a.intensity)[0];
   if (c) { const o = c.a === ev ? c.b : c.a; lines.push({ sp: null, t: `JULIE: Let's talk about you and ${n(s, o)}.` }); lines.push({ sp: ev, t: c.a === ev ? `${n(s, o)} ${c.aSays}. I'm not going to pretend that didn't happen.` : `I know ${n(s, o)} thinks I wronged them. From my side, ${c.bSays}.` }); }
+  // More of the interview, all from the record: how they ended up on the block, their best moment
+  // in the game, the plan they never got to carry out, and the person they'll miss.
+  const nomP = s.pages.filter(p => p.type === 'nominations' && p.week === ctx.week).pop();
+  const vcP = s.pages.filter(p => p.type === 'vetoCeremony' && p.week === ctx.week).pop();
+  const putUpBy = vcP?.data.replacement === ev ? vcP.data.chooser : nomP?.data.hoh;
+  const speech = vcP?.data.replacement === ev ? vcP.data.replacementSpeech : nomP?.data.speeches?.[ev];
+  if (putUpBy && s.cast[putUpBy]) {
+    lines.push({ sp: null, t: `JULIE: ${n(s, putUpBy)} ${vcP?.data.replacement === ev ? 'named you as the replacement' : 'nominated you'}${speech ? ` and told you, "${speech.replace(/^[A-Z][a-z]+, /, '').slice(0, 140)}"` : ''}. Did you buy that?` });
+    const real = caseAgainst(s, putUpBy, ev, d.day ?? 999)[0];
+    const mine = caseAgainst(s, ev, putUpBy, d.day ?? 999)[0];
+    lines.push({ sp: ev, t: mine && mine.kind !== 'numbers' ? `I think it goes back further than that. ${mine.first}` : getRel(s, ev, putUpBy).aff > 30 ? `I wanted to. ${n(s, putUpBy)} and I were close, so it hurt.` : `No. ${n(s, putUpBy)} and I never really talked, and that's usually how it starts in there.` });
+  }
+  const wins = s.pages.filter(p => p.type === 'competition' && p.data?.result?.winner === ev);
+  const hohWeek = s.pages.filter(p => p.type === 'nominations' && p.data?.hoh === ev).pop();
+  lines.push({ sp: null, t: `JULIE: What are you proudest of?` });
+  lines.push({ sp: ev, t: wins.length ? `Winning ${listNames(wins.slice(-2).map(p => `the Week ${p.week} ${(p.data.heading || p.title).replace('HoH', 'HOH').replace(' Competition', '')}`))}.${hohWeek ? ` And my HOH week — Week ${hohWeek.week}. I made the call I believed in.` : ''}` : `Surviving as long as I did without winning a thing. People underestimated me, and I used it.` });
+  const plan = (s.hist?.plans?.[ev] || []).slice(-1)[0];
+  if (plan && s.cast[plan.target] && plan.target !== ev && act.includes(plan.target)) { lines.push({ sp: null, t: `JULIE: If you'd stayed, who was next?` }); lines.push({ sp: ev, t: `${n(s, plan.target)}. ${plan.reason?.first || `I'd been saying it since Day ${plan.startedDay}.`}` }); }
+  const miss = act.map(x => ({ x, m: bestMemory(s, ev, x, d.day ?? 999) })).filter(o => o.m).sort((a, b) => (getRel(s, ev, b.x).aff) - (getRel(s, ev, a.x).aff))[0];
+  if (miss) { lines.push({ sp: null, t: `JULIE: Who will you miss most?` }); lines.push({ sp: ev, t: `${n(s, miss.x)}. ${cap(memoryOf(s, miss.m, ev, miss.x))}. That's the part of this I'll keep.` }); }
   event(ctx, 'Exit Interview', { lines });
   goodbyeMessages(ctx, ev, vp);
 }
@@ -1082,7 +1110,32 @@ function coverageCheck(ctx) {
 }
 function fillCoverage(ctx) {
   const s = ctx.s;
-  const pool = s.diaries.filter(d => !d.aired && d.week === ctx.week && (d.day ?? 0) >= ctx.from && (d.day ?? 0) <= ctx.to
+  // Still short: real Live Feed conversations from these days that were held back only because
+  // the same people had already been shown doing the same kind of thing. Each one is a different
+  // conversation (the feeds' own story ledger keeps a situation from repeating within days), so
+  // they air in time order under their own heading rather than being cut.
+  if (words(s, ctx.segs) < EP_MIN_WORDS) {
+    // Every feed scene from these days (and the night before) that no episode has aired yet.
+    const airedAnywhere = new Set();
+    for (const ep of allEpisodes(s)) for (const g of ep.segments || []) if (g.k === 'scene' && g.ref) airedAnywhere.add(g.ref.day + ':' + g.ref.i);
+    for (const g of ctx.segs) if (g.k === 'scene' && g.ref) airedAnywhere.add(g.ref.day + ':' + g.ref.i);
+    const extra = [];
+    for (const f of s.feeds) {
+      if (f.day < ctx.from - 1 || f.day > ctx.to) continue;
+      f.entries.forEach((e, i) => { const key = f.day + ':' + i; if (!ctx.used[key] && !airedAnywhere.has(key) && !(e.airedIn && e.airedIn !== ctx.spec.key) && e.type !== 'update' && (e.lines || []).some(l => l.sp) && !validateFeedEntry(s, e, f.day).length) extra.push({ e, day: f.day, i, key }); });
+    }
+    extra.sort((a, b) => a.day - b.day || a.e.hour - b.e.hour);
+    if (extra.length) act(ctx, 'More From the Live Feeds');
+    let lastDay = null;
+    for (const x of extra) {
+      if (words(s, ctx.segs) >= EP_MIN_WORDS * 1.1) break;
+      ctx.used[x.key] = true;
+      if (x.day !== lastDay) { lastDay = x.day; narr(ctx, `Day ${x.day}.`); }
+      x.e.airedIn = ctx.spec.key;
+      push(ctx, { k: 'scene', day: x.day, hour: x.e.hour, time: x.e.time, where: x.e.where && x.e.where !== 'house' && x.e.where !== 'private' ? x.e.where : null, who: (x.e.who || []).slice(0, 6), summary: x.e.summary, ref: { day: x.day, i: x.i } });
+    }
+  }
+  const pool = s.diaries.filter(d => !d.aired && (d.day ?? 0) >= ctx.from - 3 && (d.day ?? 0) <= ctx.to
     && !['evictedAlly', 'finalist', 'comp'].includes(d.moment) && !(d.voteDay && ctx.spec.kind !== 'live') && d.lines?.length && !validateDiary(s, d).length);
   // Group by who/what the session is about, so each chapter is one storyline.
   const groups = {};
@@ -1095,18 +1148,80 @@ function fillCoverage(ctx) {
     if (s.cast[k] && ds.length >= 2) narr(ctx, rng1(ctx, [`Around the house, everyone has an opinion about ${n(s, k)}.`, `This week, ${n(s, k)} is on a lot of minds.`, `The house sizes up ${n(s, k)}.`]).replace(/^(.)/, c => c.toUpperCase()));
     for (const d of ds) { d.aired = ctx.spec.key; push(ctx, { k: 'dr', id: d.id, lines: d.lines, ref: s.diaries.indexOf(d) }); }
   }
-  // Still short: real Live Feed conversations from these days that were held back only because
-  // the same people had already been shown doing the same kind of thing. Each one is a different
-  // conversation (the feeds' own story ledger keeps a situation from repeating within days), so
-  // they air in time order under their own heading rather than being cut.
+  // Still short and the jury has started: the jury house. The newest juror arrives and tells the
+  // others how they went out (from the game record), and each juror gives their read on the people
+  // still in the house — from what they knew and felt on the day they left, nothing later.
+  if (words(s, ctx.segs) < EP_MIN_WORDS) juryHouse(ctx);
+  // Late in the season: each remaining houseguest makes their case in the Diary Room (their real
+  // record, and how they think the jury sees them).
   if (words(s, ctx.segs) < EP_MIN_WORDS) {
-    const extra = feedPool(ctx).filter(x => !(x.e.type === 'update' && SKIP_UPDATE.has(x.e.kind)) && (x.e.lines?.length || 0) >= 3 && !validateFeedEntry(s, x.e, x.day).length)
-      .sort((a, b) => a.day - b.day || a.e.hour - b.e.hour);
-    if (extra.length) act(ctx, 'More From the Live Feeds');
-    for (const x of extra) {
-      if (words(s, ctx.segs) >= EP_MIN_WORDS * 1.1) break;
-      ctx.used[x.key] = true;
-      push(ctx, { k: 'scene', day: x.day, hour: x.e.hour, time: x.e.time, where: x.e.where && x.e.where !== 'house' && x.e.where !== 'private' ? x.e.where : null, who: (x.e.who || []).slice(0, 6), summary: x.e.summary, ref: { day: x.day, i: x.i } });
+    const left = ctx.spec.kind === 'finale' ? Object.keys(s.hg).filter(x => ['winner', 'runnerUp', 'active'].includes(s.hg[x].status)) : activeIds(s).filter(x => inHouse(s, x, ctx.to));
+    if (left.length <= 7 && Object.values(s.hg).some(h => h.status === 'jury')) {
+      let opened = false;
+      for (const x of left) {
+        if (words(s, ctx.segs) >= EP_MIN_WORDS * 1.05) break;
+        const d = diarySession(s, ctx.rng, x, 'resume', {});
+        d.day = ctx.to; d.week = ctx.week; d.forBroadcast = true; d.pageIdx = s.pages.length; d.aired = ctx.spec.key;
+        if (!d.lines.length || validateDiary(s, d).length) continue;
+        if (!opened) { act(ctx, 'Making Their Case'); opened = true; }
+        s.diaries.push(d);
+        push(ctx, { k: 'dr', id: x, lines: d.lines, ref: s.diaries.length - 1 });
+      }
+    }
+  }
+  // The final few: each remaining houseguest on each of the others — how it started, what
+  // happened between them, and where it stands — all from the season record.
+  if (words(s, ctx.segs) < EP_MIN_WORDS) {
+    const left = ctx.spec.kind === 'finale' ? Object.keys(s.hg).filter(x => ['winner', 'runnerUp', 'active'].includes(s.hg[x].status)) : activeIds(s).filter(x => inHouse(s, x, ctx.to));
+    if (left.length <= 4) {
+      let opened = false;
+      for (const x of left) for (const y of left) {
+        if (x === y || words(s, ctx.segs) >= EP_MIN_WORDS * 1.05) continue;
+        const d = diarySession(s, ctx.rng, x, 'arc', { about: y });
+        d.day = ctx.to; d.week = ctx.week; d.forBroadcast = true; d.pageIdx = s.pages.length; d.aired = ctx.spec.key; d.about = y;
+        if (d.lines.length < 2 || validateDiary(s, d).length) continue;
+        if (!opened) { act(ctx, 'How We Got Here'); opened = true; }
+        s.diaries.push(d);
+        push(ctx, { k: 'dr', id: x, lines: d.lines, ref: s.diaries.length - 1 });
+      }
+    }
+  }
+  // With four or fewer left, the show replays the season week by week — once — from the record:
+  // who won HOH, what they said at the nomination ceremony, what the Veto did, who went home.
+  // (Picked up where it left off if one episode can't fit the whole season.)
+  if (words(s, ctx.segs) < EP_MIN_WORDS && !s.recapDone) {
+    const left = Object.keys(s.hg).filter(x => inHouse(s, x, ctx.from) && ['active', 'winner', 'runnerUp', 'jury'].includes(s.hg[x].status) && !(s.pages.some(p => (p.type === 'eviction' || p.type === 'finalEviction') && p.data.evicted === x && p.day < ctx.from)));
+    const weeks = [...new Set(s.pages.filter(p => p.type === 'nominations' && p.day <= ctx.to).map(p => p.week))].filter(w => w > (s.recapUpTo || 0));
+    if (left.length <= 3 && weeks.length) {
+      act(ctx, s.recapUpTo ? 'The Season So Far, Continued' : 'The Season So Far');
+      for (const w of weeks) {
+        s.recapUpTo = w;
+        const nm = s.pages.find(p => p.type === 'nominations' && p.week === w), d = nm.data;
+        const vc = s.pages.find(p => p.type === 'vetoCeremony' && p.week === w);
+        const ev = s.pages.find(p => p.type === 'eviction' && p.week === w);
+        const paras = [`${n(s, d.hoh)} won Head of Household and nominated ${listNames((d.nominees || []).map(x => n(s, x)))}.${d.plan?.backdoor ? ` It was a backdoor: the real target was ${n(s, d.plan.target)}.` : ''}`];
+        const speechLines = (d.nominees || []).filter(x => d.speeches?.[x]).map(x => ({ sp: d.hoh, t: d.speeches[x] }));
+        if (vc) paras.push(vc.data.decision.use ? `${n(s, vc.data.holder)} won the Veto and used it on ${n(s, vc.data.decision.on)}${vc.data.replacement ? `; ${n(s, vc.data.chooser)} named ${n(s, vc.data.replacement)} as the replacement${vc.data.backdoor ? ' — the backdoor worked' : ''}` : ''}.` : `${n(s, vc.data.holder)} won the Veto and didn't use it.`);
+        if (ev) paras.push(`${N(s, ev.data.evicted)} was evicted${ev.data.vote ? `, ${ev.data.vote.replace(' Vote', '')}` : ''}.`);
+        event(ctx, `Week ${w}`, { paras, lines: speechLines });
+        if (words(s, ctx.segs) >= EP_MIN_WORDS * 1.05) break;
+      }
+      if (s.recapUpTo >= Math.max(...s.pages.filter(p => p.type === 'nominations').map(p => p.week))) s.recapDone = true;
+    }
+  }
+  // Late in the season (six or fewer left), the show looks back at each remaining houseguest's
+  // road so far — their real season record and archive Diary Room clips. Once per houseguest.
+  if (words(s, ctx.segs) < EP_MIN_WORDS && ctx.spec.kind !== 'finale') {
+    const left = activeIds(s).filter(x => inHouse(s, x, ctx.to));
+    if (left.length <= 6) {
+      const due = left.filter(x => !(s.roadAired ||= {})[x]);
+      if (due.length) act(ctx, 'The Road So Far');
+      // One houseguest's road per episode, so every late episode gets one.
+      for (const x of due.slice(0, words(s, ctx.segs) < EP_MIN_WORDS * 0.75 ? 2 : 1)) {
+        if (words(s, ctx.segs) >= EP_MIN_WORDS * 1.05) break;
+        s.roadAired[x] = ctx.spec.key;
+        retrospective(ctx, x);
+      }
     }
   }
   // Still short (usually late in the season, with few houseguests left): each houseguest goes
@@ -1204,3 +1319,90 @@ export function refreshEpisodes(s) {
 
 // Kept for older callers.
 export function buildWeekEpisodes(s) { refreshEpisodes(s); }
+
+function juryHouse(ctx) {
+  const s = ctx.s;
+  const evDay = (j) => s.pages.find(p => (p.type === 'eviction' || p.type === 'finalEviction') && p.data.evicted === j);
+  const jurors = Object.keys(s.hg).filter(j => s.hg[j].status === 'jury' || (s.juryOrder || []).includes(j)).filter(j => { const e = evDay(j); return e && e.day <= ctx.to; });
+  if (!jurors.length) return;
+  const house = ctx.spec.kind === 'finale' ? Object.keys(s.hg).filter(x => ['winner', 'runnerUp', 'active'].includes(s.hg[x].status)) : activeIds(s).filter(x => inHouse(s, x, ctx.to));
+  if (!house.length) return;
+  const said = (s.jurySaid ||= {});
+  const names = Object.values(s.cast).map(c => c.nickname).sort((a, b) => b.length - a.length);
+  const norm = (x) => names.reduce((a, nm) => a.split(nm).join('X'), x).toLowerCase().replace(/\d+/g, 'n').replace(/[^a-z ]/g, '').trim();
+  const pickNew = (opts) => { const o = opts.filter(Boolean).find(x => !said[norm(x)]); if (o) said[norm(o)] = 1; return o || null; };
+  const lines = [];
+  // The newest juror, if they arrived during these days.
+  const newest = jurors.slice().sort((a, b) => evDay(b).day - evDay(a).day)[0];
+  const ne = evDay(newest);
+  if (ne.day >= ctx.from - 1 && !(s.juryArrived ||= {})[newest]) {
+    s.juryArrived[newest] = true;
+    const noms = s.pages.find(p => p.type === 'nominations' && p.week === ne.week);
+    const vc = s.pages.find(p => p.type === 'vetoCeremony' && p.week === ne.week);
+    const by = vc?.data.replacement === newest ? vc.data.chooser : noms?.data.hoh;
+    const how = vc?.data.replacement === newest ? `${n(s, by)} named me as the replacement nominee${vc.data.backdoor ? ' — it was a backdoor the whole time' : ''}` : by ? `${n(s, by)} nominated me` : `I lost the vote`;
+    const others = jurors.filter(j => j !== newest);
+    lines.push({ sp: null, t: `${n(s, newest)} walks into the jury house${others.length ? `. ${listNames(others.map(j => n(s, j)))} ${others.length > 1 ? 'are' : 'is'} waiting` : ''}.` });
+    if (others.length) lines.push({ sp: others[0], t: pickNew([`Okay, sit down. What happened?`, `Tell us everything. Who did it?`, `We watched you walk out. Talk.`]) || 'Tell us.' });
+    lines.push({ sp: newest, t: `${how}, and it was ${ne.data.vote ? ne.data.vote.replace(' Vote', '') : 'not close'}.${ne.data.vote && /\d+-0/.test(ne.data.vote) ? ' Nobody even pretended.' : ''}` });
+  }
+  // Each remaining houseguest, discussed juror by juror — every juror's read frozen at the day
+  // they left. A second round goes deeper (a different true thing each time) if there's time.
+  for (let round = 0; round < 2; round++) for (const h of house) for (const j of jurors) {
+    const d = evDay(j).day;
+    {
+      if (words(s, ctx.segs) + lines.reduce((a, l) => a + String(l.t).split(/\s+/).length, 0) >= EP_MIN_WORDS * 1.05) break;
+      const neg = getRel(s, j, h).aff < 0 || (s.conflicts || []).some(c => c.a === j && c.b === h);
+      const cs = caseAgainst(s, j, h, d)[0];
+      const vr = cs && cs.kind !== 'numbers' ? voicedReason(s, ctx.rng, j, cs) : null;
+      const opts = neg ? [grievanceNote(s, ctx.rng, j, h, d), ...(vr ? [vr.t, ...vr.alts] : [])] : relationshipNotes(s, ctx.rng, j, h, d);
+      const lead = (x) => x ? `${n(s, h)}? ${x}` : null;
+      const line = pickNew(opts.map(lead));
+      if (line) lines.push({ sp: j, t: line });
+    }
+  }
+  // Jury house conversations: each juror tells the others how they went out (once), and where
+  // their vote is leaning tonight among the people left — with their reason.
+  for (const j of jurors) {
+    if (words(s, ctx.segs) + lines.reduce((a, l) => a + String(l.t).split(/\s+/).length, 0) >= EP_MIN_WORDS * 1.05) break;
+    const e = evDay(j);
+    if (!(s.juryStory ||= {})[j]) {
+      s.juryStory[j] = ctx.spec.key;
+      const nm = s.pages.find(p => p.type === 'nominations' && p.week === e.week), vc = s.pages.find(p => p.type === 'vetoCeremony' && p.week === e.week);
+      const by = vc?.data.replacement === j ? vc.data.chooser : nm?.data.hoh;
+      const asker = jurors.find(x => x !== j);
+      if (asker) lines.push({ sp: asker, t: pickNew([`${n(s, j)}, you never told us the whole story. Week ${e.week} — what actually happened?`, `${n(s, j)}, walk us through Week ${e.week}.`, `Okay ${n(s, j)}, your turn. How did Week ${e.week} go so wrong?`]) || `${n(s, j)}, what happened in Week ${e.week}?` });
+      const blame = by ? caseAgainst(s, j, by, e.day)[0] : null;
+      lines.push({ sp: j, t: `${by ? `${n(s, by)} ${vc?.data.replacement === j ? 'named me as the replacement' : 'put me up'}` : 'I ended up on the block'}, and the vote was ${e.data.vote ? e.data.vote.replace(' Vote', '') : 'what it was'}.${blame && blame.kind !== 'numbers' ? ` And I know why — ${blame.first.charAt(0).toLowerCase() + blame.first.slice(1)}` : ''}` });
+    }
+    const lean = house.map(h => ({ h, sc: getRel(s, j, h).aff - (s.conflicts || []).filter(c => c.a === j && c.b === h).length * 40 })).sort((a, b) => b.sc - a.sc);
+    if (lean.length >= 2) {
+      const top = lean[0].h, low = lean[lean.length - 1].h;
+      const why = relationshipNotes(s, ctx.rng, j, top, e.day);
+      const against = caseAgainst(s, j, low, e.day)[0];
+      const line = pickNew([...why.map(w => `If the vote were tonight, it's ${n(s, top)}. ${w}`), ...(against && against.kind !== 'numbers' ? [against.first, ...(against.alts || [])].map(f => `Tonight? Anyone but ${n(s, low)}. ${f}`) : [])]);
+      if (line) lines.push({ sp: j, t: line });
+    }
+  }
+  // With time to fill, the jurors look back together — moments two of them actually shared in
+  // the house, each brought up once.
+  const usedEv = (s.juryEvUsed ||= {});
+  const total = () => words(s, ctx.segs) + lines.reduce((a, l) => a + String(l.t).split(/\s+/).length, 0);
+  for (let guard = 0; guard < 40 && total() < EP_MIN_WORDS * 1.02 && jurors.length >= 2; guard++) {
+    const a = ctx.rng.pick(jurors), b = ctx.rng.pick(jurors.filter(x => x !== a));
+    const ev = (s.hist?.events || []).find(e => !usedEv[e.id] && e.who.includes(a) && e.who.includes(b) && memoryOf(s, e, a, b));
+    if (!ev) continue;
+    usedEv[ev.id] = 1;
+    const m = memoryOf(s, ev, a, b), B = n(s, b);
+    const you = m.replace(new RegExp(`^${B} and I `), 'we ').replace(new RegExp(`^${B} `), 'you ').replace(new RegExp(`\\b${B}\\b`, 'g'), 'you');
+    const la = pickNew([`${B}, do you remember when ${you}?`, `Remember Day ${ev.day}, ${B}? ${cap(you.replace(/ on Day \d+$/, ''))}.`, `I was thinking about Day ${ev.day} — ${you.replace(/ on Day \d+$/, '')}.`, `${B}. Day ${ev.day}. ${cap(you.replace(/ on Day \d+$/, ''))}. Seems like years ago.`]);
+    if (!la) continue;
+    lines.push({ sp: a, t: la });
+    const back = memoryOf(s, ev, b, a);
+    const lb = back ? pickNew([`I remember. ${cap(back.replace(new RegExp(`\\b${n(s, a)}\\b`, 'g'), 'you'))}.`, `How could I forget? ${cap(back.replace(new RegExp(`\\b${n(s, a)}\\b`, 'g'), 'you'))}.`, `That was back when we both still thought we'd win.`]) : null;
+    if (lb) lines.push({ sp: b, t: lb });
+  }
+  if (lines.length < 2) return;
+  act(ctx, 'At the Jury House');
+  push(ctx, { k: 'scene', day: ctx.to, time: 'Jury house', where: 'the jury house', who: jurors.slice(0, 6), summary: `At the jury house, ${listNames(jurors.map(j => n(s, j)))} talk about the people still in the game.`, lines });
+}
