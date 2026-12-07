@@ -12,6 +12,7 @@ import { learn, knows, factText, factFor } from './knowledge.js';
 import { bump } from '../analytics/popularity.js';
 import { phrase } from '../narrative/phrases.js';
 import { say } from '../narrative/voice.js';
+import { wrongsBy } from './history.js';
 
 const n = (s, id) => s.cast[id].nickname;
 const isActive = (s, id) => s.hg[id]?.status === 'active' || s.hg[id]?.status === 'comeback';
@@ -23,7 +24,7 @@ const CAUSE_TEXT = {
   nomination: (s, a, b) => ({ me: `put me on the block after everything we talked about`, third: `put ${n(s, a)} on the block`, theirs: `it was a game move — I had to protect myself` }),
   replacement: (s, a, b) => ({ me: `named me as the replacement and blindsided me`, third: `backdoored ${n(s, a)}`, theirs: `the Veto changed everything; it wasn't personal` }),
   vote: (s, a, b) => ({ me: `voted to evict me and lied to my face about it`, third: `voted against ${n(s, a)}`, theirs: `I voted with the house` }),
-  leak: (s, a, b) => ({ me: `has been telling people they want me out`, third: `has been campaigning to get ${n(s, a)} out`, theirs: `I was just talking options, like everybody does` }),
+  leak: (s, a, b) => ({ me: `has been telling people I'm the one who needs to go`, third: `has been campaigning to get ${n(s, a)} out`, theirs: `I was just talking options, like everybody does` }),
   lie: (s, a, b) => ({ me: `lied about me to the whole house`, third: `spread a lie about ${n(s, a)}`, theirs: `that's not what I said` }),
   promise: (s, a, b) => ({ me: `broke a promise they made to me`, third: `broke a promise to ${n(s, a)}`, theirs: `things changed; promises in here have an expiration date` }),
   exclusion: (s, a, b) => ({ me: `left me out of the meeting and thought I wouldn't notice`, third: `cut ${n(s, a)} out of the group`, theirs: `it wasn't a big deal, it was just a conversation` }),
@@ -74,8 +75,17 @@ export function raiseConflict(s, a, b, type, day, opts = {}) {
     knownBy: [a, ...(opts.knownBy || [])], witnesses: [], sides: {}, apologies: [], events: [{ day, type: 'cause', summary: `${n(s, a)} learns that ${n(s, b)} ${t.third}.` }],
     influenced: [], closeBefore: Math.round(closeness),
   };
+  // A conflict built from specific incidents names them (not "keeps getting under my skin").
+  if (opts.incidents?.length) {
+    const [i1, i2] = opts.incidents;
+    c.detail = `Day ${i1.day}: ${n(s, b)} ${i1.text}${i2 ? `; Day ${i2.day}: ${i2.text}` : ''}`;
+    c.aSays = `${i1.textMe || i1.text}${i2 ? `, and before that ${i2.textMe || i2.text}` : ''}`;
+    c.cause.text = `${i1.text}`; c.causes[0].text = c.cause.text; c.causes[0].full = `${n(s, b)} ${i1.text}`;
+    c.beliefs[a] = `${n(s, b)} ${i1.text}`;
+    c.events[0].summary = `${n(s, a)} has had enough of ${n(s, b)}: ${c.detail}.`;
+  }
   s.conflicts.push(c);
-  bondEvent(s, a, b, { betrayal: Math.min(40, intensity / 2.5) }, day, `${n(s, b)} ${t.third}`, false);
+  bondEvent(s, a, b, { betrayal: Math.min(40, intensity / 2.5) }, day, `${n(s, b)} ${c.cause.text}`, false);
   return c;
 }
 
@@ -324,7 +334,12 @@ export function conflictDay(s, rng, ctx) {
   for (const a of ctx.people) {
     const ann = s.memory[a].annoy || {};
     for (const [b, v] of Object.entries(ann)) {
-      if (v >= 20 && s.weekIndex >= 2 && isActive(s, b) && !conflictBetween(s, a, b)) { raiseConflict(s, a, b, 'personal', ctx.day, { severity: 15 }); ann[b] = 0; }
+      if (v >= 20 && s.weekIndex >= 2 && isActive(s, b) && !conflictBetween(s, a, b)) {
+        // Only friction with real incidents behind it becomes an argument.
+        const incidents = wrongsBy(s, a, b, ctx.day).filter(e => e.kind === 'irritation');
+        if (incidents.length) raiseConflict(s, a, b, 'personal', ctx.day, { severity: 15, incidents });
+        ann[b] = 0;
+      }
     }
   }
   return out;
