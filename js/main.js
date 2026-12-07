@@ -459,7 +459,9 @@ document.addEventListener('input', (ev) => {
       document.querySelectorAll(`[data-stat="${el.dataset.stat}"]`).forEach(o => { if (o !== el) o.value = v; });
     } else {
       const f = el.dataset.field;
-      if (f === 'voice.style') { h.voice ||= {}; if (el.value) h.voice.style = el.value; else delete h.voice.style; }
+      if (f === 'priority') { if (el.value) h.priority = el.value; else delete h.priority; }
+      else if (f === 'romance.openness') { h.romance ||= {}; if (el.value === '') delete h.romance.openness; else h.romance.openness = clamp(Number(el.value) || 0, 0, 100); }
+      else if (f === 'voice.style') { h.voice ||= {}; if (el.value) h.voice.style = el.value; else delete h.voice.style; }
       else if (f.startsWith('profile.')) { h.profile ||= {}; const k = f.slice(8); if (k === 'stories') h.profile.stories = el.value.split('\n').map(x => x.trim()).filter(Boolean); else h.profile[k] = el.value.trim(); }
       else if (f === 'voice.catchphrases') h.voice.catchphrases = el.value.split(';').map(x => x.trim()).filter(Boolean);
       else if (f.startsWith('voice.')) h.voice[f.slice(6)] = clamp(Number(el.value) || 0, 0, 100);
@@ -484,6 +486,13 @@ document.addEventListener('change', async (ev) => {
   if (el.dataset.trait) {
     const h = findHG(app.view.editing);
     h.traits = el.checked ? [...new Set([...h.traits, el.dataset.trait])] : h.traits.filter(t => t !== el.dataset.trait);
+    touch(); return;
+  }
+  if (el.dataset.attract) {
+    const h = findHG(app.view.editing);
+    h.romance ||= {};
+    const cur = h.romance.attractedTo || (h.gender === 'M' ? ['F'] : h.gender === 'F' ? ['M'] : ['M', 'F', 'NB']);
+    h.romance.attractedTo = el.checked ? [...new Set([...cur, el.dataset.attract])] : cur.filter(x => x !== el.dataset.attract);
     touch(); return;
   }
   if (el.dataset.interest) {
