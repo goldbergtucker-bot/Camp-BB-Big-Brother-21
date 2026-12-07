@@ -1,0 +1,104 @@
+
+## Most repeated sentence shapes (names -> xname, numbers -> n)
+ 440  xname has xname xname and xname   {diary:storyline:269 feed:strategy:59 feed:convo:36}
+      e.g. "Hannah has Mira, Delia and Tessa."
+ 425  xname is on my side too until its xname against me   {diary:storyline:221 feed:strategy:67 feed:convo:53}
+      e.g. "Tessa is on my side too, until it's Hannah against me."
+ 339  i can go against my own people or i can go along   {diary:storyline:154 feed:strategy:65 feed:campaign:40}
+      e.g. "I can go against my own people, or I can go along."
+ 269  if the vote were today id evict xname   {diary:storyline:267 diary:power:2}
+      e.g. "If the vote were today, I'd evict Hannah."
+ 195  xname has been telling people im the one who needs to go   {diary:storyline:91 feed:strategy:37 feed:campaign:26}
+      e.g. "Luis has been telling people I'm the one who needs to go."
+ 178  xname told me on day n that xname wants me gone   {diary:storyline:140 feed:strategy:10 feed:alliance:8}
+      e.g. "Cole told me on Day 6 that Simone wants me gone."
+ 172  if the vote were today im keeping xname   {diary:storyline:171 diary:vetoWin:1}
+      e.g. "If the vote were today, I'm keeping Hannah."
+ 160  i found that out on day n   {diary:storyline:59 feed:strategy:40 feed:campaign:18}
+      e.g. "I found that out on Day 1."
+ 160  xname is the one person i trust completely so that makes xname my problem   {diary:storyline:59 feed:strategy:40 feed:campaign:18}
+      e.g. "Luis is the one person I trust completely, so that makes Hannah my problem."
+ 152  i trust xname and the more i watched the more it made sense   {diary:storyline:69 feed:strategy:29 feed:alliance:19}
+      e.g. "I trust Hannah, and the more I watched, the more it made sense."
+ 124  i told xname about the most embarrassing day of my life on day n   {diary:storyline:109 feed:campaign:7 feed:strategy:4}
+      e.g. "I told Jonah about the most embarrassing day of my life on Day 5."
+ 122  information in this house always seems to start with xname   {diary:storyline:54 feed:gossip:29 feed:strategy:19}
+      e.g. "Information in this house always seems to start with Priya."
+ 118  if xname goes up im answering to all of them at once   {diary:storyline:56 feed:strategy:26 feed:convo:10}
+      e.g. "If Hannah goes up, I'm answering to all of them at once."
+ 117  xname came to me about xname   {diary:storyline:63 feed:strategy:19 feed:alliance:13}
+      e.g. "Jonah came to me about Delia."
+ 110  dont sleep on xname either   {feed:strategy:43 feed:campaign:34 feed:alliance:13}
+      e.g. "Don't sleep on Avery, either."
+ 108  i put xname s name on the table with xname today   {diary:storyline:108}
+      e.g. "I put Simone's name on the table with Trent today."
+ 103  xname and xname both want xname   {diary:storyline:51 feed:strategy:22 feed:alliance:7}
+      e.g. "Delia and Brody both want Derek."
+ 103  were also both in the pinecone society   {diary:storyline:98 diary:campaign:2 diary:vetoWin:1}
+      e.g. "We're also both in The Pinecone Society."
+ 101  its way too early to have a target   {diary:storyline:99 diary:banished:1 diary:hoh:1}
+      e.g. "It's way too early to have a target."
+ 101  right now i just need people to like me   {diary:storyline:99 diary:banished:1 diary:hoh:1}
+      e.g. "Right now I just need people to like me."
+  99  im watching whos pairing off   {diary:storyline:95 diary:firstImpressions:2 diary:general:1}
+      e.g. "I'm watching who's pairing off."
+  99  pairs are dangerous even on day one   {diary:storyline:95 diary:firstImpressions:2 diary:general:1}
+      e.g. "Pairs are dangerous, even on day one."
+  97  my plan for now be everyones friend find two people i can actually trust and stay off the radar   {diary:storyline:94 diary:general:1 diary:firstImpressions:1}
+      e.g. "My plan for now: be everyone's friend, find two people I can actually trust, and stay off the radar."
+  95  i just have to pick the right moment   {diary:storyline:88 diary:hoh:3 diary:general:2}
+      e.g. "I just have to pick the right moment."
+  90  xname promised me safety on day n and so far she has kept it   {diary:storyline:89 diary:evictedAlly:1}
+      e.g. "Tessa promised me safety on Day 7, and so far she has kept it."
+
+## Most repeated six-word expressions (synonyms collapsed)
+ 518  on day n i was watching   {diary:storyline:258 feed:strategy:93 feed:convo:63}
+      e.g. "Hannah and Mira sang in the bathroom (best acoustics) on Day 2 — I was watching."
+ 432  side too until its xname against   {diary:storyline:221 feed:strategy:67 feed:convo:53}
+      e.g. "Tessa is on my side too, until it's Hannah against me."
+ 425  xname is on my side too   {diary:storyline:221 feed:strategy:67 feed:convo:53}
+      e.g. "Tessa is on my side too, until it's Hannah against me."
+ 425  is on my side too until   {diary:storyline:221 feed:strategy:67 feed:convo:53}
+      e.g. "Tessa is on my side too, until it's Hannah against me."
+ 425  on my side too until its   {diary:storyline:221 feed:strategy:67 feed:convo:53}
+      e.g. "Tessa is on my side too, until it's Hannah against me."
+ 425  my side too until its xname   {diary:storyline:221 feed:strategy:67 feed:convo:53}
+      e.g. "Tessa is on my side too, until it's Hannah against me."
+ 425  too until its xname against me   {diary:storyline:221 feed:strategy:67 feed:convo:53}
+      e.g. "Tessa is on my side too, until it's Hannah against me."
+ 339  i can go against my own   {diary:storyline:154 feed:strategy:65 feed:campaign:40}
+      e.g. "I can go against my own people, or I can go along."
+ 339  can go against my own people   {diary:storyline:154 feed:strategy:65 feed:campaign:40}
+      e.g. "I can go against my own people, or I can go along."
+ 339  go against my own people or   {diary:storyline:154 feed:strategy:65 feed:campaign:40}
+      e.g. "I can go against my own people, or I can go along."
+ 339  against my own people or i   {diary:storyline:154 feed:strategy:65 feed:campaign:40}
+      e.g. "I can go against my own people, or I can go along."
+ 339  my own people or i can   {diary:storyline:154 feed:strategy:65 feed:campaign:40}
+      e.g. "I can go against my own people, or I can go along."
+ 339  own people or i can go   {diary:storyline:154 feed:strategy:65 feed:campaign:40}
+      e.g. "I can go against my own people, or I can go along."
+ 339  people or i can go along   {diary:storyline:154 feed:strategy:65 feed:campaign:40}
+      e.g. "I can go against my own people, or I can go along."
+ 335  having a hard time on day   {diary:storyline:257 feed:strategy:21 feed:campaign:20}
+      e.g. "It's been building ever since Priya sat with me in the kitchen when I was having a hard time on Day 1."
+ 335  a hard time on day n   {diary:storyline:257 feed:strategy:21 feed:campaign:20}
+      e.g. "It's been building ever since Priya sat with me in the kitchen when I was having a hard time on Day 1."
+ 332  was having a hard time on   {diary:storyline:256 feed:strategy:21 feed:campaign:20}
+      e.g. "It's been building ever since Priya sat with me in the kitchen when I was having a hard time on Day 1."
+ 286  xname told me on day n   {diary:storyline:199 feed:campaign:31 feed:alliance:16}
+      e.g. "Low-key, Owen told me on Day 4 that Luis wants me gone."
+ 269  if the vote were today id   {diary:storyline:267 diary:power:2}
+      e.g. "If the vote were today, I'd evict Hannah."
+ 269  the vote were today id evict   {diary:storyline:267 diary:power:2}
+      e.g. "If the vote were today, I'd evict Hannah."
+ 269  vote were today id evict xname   {diary:storyline:267 diary:power:2}
+      e.g. "If the vote were today, I'd evict Hannah."
+ 257  about the most embarrassing day of   {diary:storyline:206 feed:strategy:13 feed:campaign:11}
+      e.g. "You told me about the most embarrassing day of his life ("I once ran the wrong way for…")."
+ 248  told me on day n that   {diary:storyline:163 feed:campaign:31 feed:alliance:16}
+      e.g. "Low-key, Owen told me on Day 4 that Luis wants me gone."
+ 248  on day n that xname targetme   {diary:storyline:163 feed:campaign:31 feed:alliance:16}
+      e.g. "Low-key, Owen told me on Day 4 that Luis wants me gone."
+ 207  the one who needs to go   {diary:storyline:95 feed:strategy:37 feed:campaign:30}
+      e.g. "Luis has been telling people I'm the one who needs to go."
