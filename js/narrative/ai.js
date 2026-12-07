@@ -11,6 +11,7 @@ import { validateFeedEntry, knowledgeProblems } from '../game/continuity.js';
 import { classify } from '../social/bonds.js';
 import { STYLE_LABELS, styleOf } from './phrases.js';
 import { getRel } from '../social/relationships.js';
+import { checkLine, registerLine, allRegistered } from './registry.js';
 
 const POWER_WORDS = /\b(nightmare|chaos|panic|prankster|diamond)\b/i;
 const EVENT_WORDS = /\b(evicted|evict(?:ing)? (?:me|you|him|her|them)|nominat(?:ed|ing) (?:me|you|him|her|them)|won (?:hoh|head of household|the veto|veto)|backdoor)\b/i;
@@ -51,7 +52,10 @@ export function scenePacket(s, entry) {
     participants: entry.who.map(id => persona(s, id)),
     mentionable: [...mentionable].map(id => s.cast[id].nickname),
     knows, relationships, recentlyDiscussed: recent,
-    beats: entry.summary,
+    beats: entry.beats ? `${entry.summary} Beats, in order: ${entry.beats}.` : entry.summary,
+    // Sentences these people have already said this season: the writer must not reuse them or
+    // their expressions (the response is checked against the full season registry anyway).
+    alreadySaid: allRegistered(s).filter(r => entry.who.includes(r.speaker)).slice(-40).map(r => r.text),
     referenceOnly: entry.lines.map(l => ({ sp: l.sp, t: l.t })),
   };
 }
@@ -83,6 +87,8 @@ export function validateLines(s, entry, lines, allowedSpeakers, day) {
     if (POWER_WORDS.test(t) && !POWER_WORDS.test(outline)) problems.push('mentions a secret power the scene does not involve');
     if (EVENT_WORDS.test(t) && !EVENT_WORDS.test(outline) && !/nominat|evict|veto|hoh|head of household/i.test(outline)) problems.push('invents a game event');
     if (sp) problems.push(...knowledgeProblems(s, sp, t));
+    // Season-wide uniqueness: the model may not recycle a line or expression from the season.
+    if (sp) { const r = checkLine(s, t, { src: 'ai', event: `ai:${entry.uid || ''}`, speaker: sp, day }); if (r) problems.push(`repeats earlier dialogue (${r.kind}${r.match ? `: "${r.match.text}"` : r.detail ? `: ${r.detail}` : ''})`); }
     clean.push({ sp, t });
   }
   // The same continuity gate the simulator's own feeds pass: presence, twist timing, secrets.
@@ -105,7 +111,7 @@ export async function enhanceFeedDay(s, feed, endpoint, onProgress = () => {}) {
     try {
       const r = await post(endpoint, scenePacket(s, e));
       const v = validateLines(s, e, r.lines, e.who, feed.day);
-      if (v.ok) { e.aiLines = v.lines; ok++; }
+      if (v.ok) { e.aiLines = v.lines; for (const l of v.lines) if (l.sp) registerLine(s, l.t, { src: 'ai', event: `ai:${e.uid}`, speaker: l.sp, day: feed.day }); ok++; }
       else { e.aiRejected = v.problems.slice(0, 3); rejected++; }
     } catch (err) { failed++; e.aiError = String(err.message || err); }
     onProgress(i + 1, feed.entries.length);
@@ -122,7 +128,7 @@ export async function enhanceDiaries(s, diaries, endpoint, onProgress = () => {}
       const pseudo = { summary: d.lines.join(' '), lines: d.lines.map(t => ({ sp: d.id, t })) };
       const r = await post(endpoint, diaryPacket(s, d));
       const v = validateLines(s, pseudo, r.lines, [d.id]);
-      if (v.ok && v.lines.every(l => l.sp === d.id || l.sp === null)) { d.aiLines = v.lines.filter(l => l.sp).map(l => l.t); ok++; }
+      if (v.ok && v.lines.every(l => l.sp === d.id || l.sp === null)) { d.aiLines = v.lines.filter(l => l.sp).map(l => l.t); for (const t of d.aiLines) registerLine(s, t, { src: 'ai', event: `ai:dr:${d.uid}`, speaker: d.id, day: d.day }); ok++; }
       else { rejected++; }
     } catch { failed++; }
     onProgress(i + 1, diaries.length);
