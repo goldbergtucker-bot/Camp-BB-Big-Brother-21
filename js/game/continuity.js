@@ -130,7 +130,7 @@ export function knowledgeProblems(s, speaker, text) {
     if (!ok) out.push(`${s.cast[speaker].nickname} states that ${m[1]} is after ${m[2]} without having learned it`);
   }
   for (const al of s.alliances || []) {
-    if (!al.name || al.members.includes(speaker) || !text.includes(al.name)) continue;
+    if (!al.name || al.members.includes(speaker) || (al.formerMembers || []).includes(speaker) || (al.founders || []).includes(speaker) || !text.includes(al.name)) continue;
     if (!(s.facts || []).some(f => f.kind === 'alliance' && f.allianceId === al.id && f.knownBy?.[speaker])) out.push(`${s.cast[speaker].nickname} names the alliance "${al.name}" without knowing it exists`);
   }
   return out;
