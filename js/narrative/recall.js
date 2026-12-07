@@ -9,6 +9,7 @@
 //
 // How much each person says depends on how they talk: a quiet or blunt houseguest gives one or two
 // short sentences; an emotional or outgoing one keeps going.
+import { talkRecall } from '../social/convo.js';
 import { getRel } from '../social/relationships.js';
 import { bond, classify } from '../social/bonds.js';
 import { caseAgainst, compResults } from '../game/case.js';
@@ -51,6 +52,7 @@ function gameRead(s, id, x, day) {
 // ------------------------------------------------------------------------------------------
 // A Diary Room about one Live Feed scene, from `id`'s side of it.
 export function recallEntry(s, rng, id, e, day) {
+  if (e.type === 'convo' || e.type === 'groupTalk' || e.type === 'invented') { const r = talkRecall(s, id, e); return r.length ? r : null; }
   const who = e.who || [];
   const other = who.find(x => x !== id);
   const O = other ? n(s, other) : null;
@@ -170,7 +172,7 @@ function recallRomance(s, rng, id, e, day) {
   if (e.stage === 'showmance') return trim(s, id, [`${O} and I kissed. So that happened.`, s.cast[id].social.strategic > 60 ? `Now we're a pair, and pairs go home. I have to be smarter than ever.` : `I'm not going to apologize for it. It's real.`]);
   if (e.stage === 'oneSided') {
     if (id === b) { const pa = romanceProfile(s, b); const notType = !pa.attractedTo.includes(s.cast[a].gender); return trim(s, id, [`${n(s, a)} flirted with me today.`, notType ? `${n(s, a)} is great. ${n(s, a)} is just not who I'd ever be looking for.` : pa.openness < 25 ? `I'm not here for that. I have one thing to do in this house, and it isn't that.` : `I like ${n(s, a)}. Just not like that, and I'd rather be honest than strategic about it.`]); }
-    if (id === a) return trim(s, id, [`So I flirted with ${n(s, b)}, and ${n(s, b)} changed the subject.`, s.cast[a].social.temperament < 45 ? `Fine. I'm fine. I'm not fine.` : `That's an answer. I can take a hint.`]);
+    if (id === a) return trim(s, id, [`So I flirted with ${n(s, b)}, and ${n(s, b)} changed the subject.`, s.cast[a].social.temperament < 45 ? `Fine. I'm fine. I'm not fine.` : `I'm not asking twice.`]);
   }
   if (e.stage === 'strain' && e.about) return trim(s, id, [id === a ? `I told ${O} that ${n(s, e.about)} has to go. ${O} didn't love it.` : `${O} wants ${n(s, e.about)} out, and ${n(s, e.about)} is one of my closest friends in here.`, id === b ? `I don't know what I'm supposed to do with that.` : `I need ${O} with me on this, and I'm not sure ${O} is.`]);
   return null;
