@@ -28,7 +28,7 @@ import { caseAgainst } from '../game/case.js';
 import { alliancesOf } from './alliances.js';
 import { checkLine, registerLine, purgeScope } from '../narrative/registry.js';
 import { styleOf } from '../narrative/phrases.js';
-import { myFamily } from './profile.js';
+import { myFamily, personalityOf, items, TOPIC_INTERESTS, PARTIES, OUTLOOKS } from './profile.js';
 
 const n = (s, id) => s.cast[id]?.nickname || '?';
 const prof = (s, id) => s.profiles?.[id] || {};
@@ -88,7 +88,13 @@ export function lifeOf(s, id) {
 
 // What a person can say about themselves, by topic: first-person (said), third-person (what a
 // listener now knows), and the follow-ups a later conversation can come back with.
+// Facets are fixed for a person (built from their profile), so they're built once per season.
+const FACETS = new WeakMap();
 function facets(s, id) {
+  let m = FACETS.get(s); if (!m) FACETS.set(s, (m = {}));
+  return (m[id] ||= buildFacets(s, id));
+}
+function buildFacets(s, id) {
   const L = lifeOf(s, id), P = prof(s, id);
   const out = [
     { k: 'pet', topic: 'pets', mine: `I have a ${L.petKind} named ${L.petName}`, third: `${pr(s, id, 2)} has a ${L.petKind} named ${L.petName}`, val: L.petName,
@@ -105,10 +111,63 @@ function facets(s, id) {
     { k: 'chrono', topic: 'sleep', mine: pickH(L.morning ? [`I'm up before the lights, every single day`, `mornings are my whole personality`, `I wake up at six without an alarm`, `I'm the annoying morning person`] : [`I don't feel human until noon`, `I come alive after midnight`, `don't talk to me before coffee and lunch`, `my brain turns on at eleven p.m.`], (s.cast[id]?.name || id) + 'chr'), third: L.morning ? `${pr(s, id, 3)} a morning person` : `${pr(s, id, 3)} a night owl`, val: L.morning ? 'mornings' : 'nights' },
   ];
   if (P.hometown) out.push({ k: 'hometown', topic: 'home', mine: `I'm from ${P.hometown}`, third: `${pr(s, id, 2)} is from ${P.hometown}`, val: P.hometown, dev: [`Nobody in ${P.hometown.split(',')[0]} is going to believe I made it this far`] });
-  if (P.occupation) { const job = /^(a|an|the) /.test(P.occupation) ? P.occupation : /^[aeiou]/i.test(P.occupation) ? 'an ' + P.occupation : 'a ' + P.occupation; out.push({ k: 'job', topic: 'work', mine: `back home I'm ${job}`, third: `${pr(s, id, 3)} ${job}`, val: P.occupation }); }
+  if (P.occupation) { const field = /^(sales|marketing|retail|tech|finance|real estate|construction|hospitality|insurance|nursing|education|politics|music|fashion)$/i.test(P.occupation); const job = /^(a|an|the) /.test(P.occupation) ? P.occupation : /^[aeiou]/i.test(P.occupation) ? 'an ' + P.occupation : 'a ' + P.occupation; out.push({ k: 'job', topic: 'work', mine: field ? `back home I work in ${P.occupation}` : `back home I'm ${job}`, third: field ? `${pr(s, id, 2)} works in ${P.occupation}` : `${pr(s, id, 3)} ${job}`, val: P.occupation }); }
   if (P.family) { const f = String(P.family).split(';')[0].trim(); out.push({ k: 'family', topic: 'family', mine: `at home it's ${myFamily(f)}`, third: `${pr(s, id, 2)} has ${f}`, val: f, deep: true }); }
   if (P.whyWin) out.push({ k: 'why', topic: 'money', mine: `I'm here ${P.whyWin}`, third: `${pr(s, id, 3)} here ${P.whyWin.replace(/\bmy\b/g, pr(s, id, 1)).replace(/\bI\b/g, pr(s, id, 2)).replace(/\bme\b/g, pr(s, id, 0))}`, val: P.whyWin });
-  for (const st of P.stories || []) out.push({ k: 'story:' + st.id, topic: st.topic, story: st.text, depth: st.depth, mine: st.text.replace(/\.$/, ''), third: `${pr(s, id, 2)} told the story — "${st.text.split(' ').slice(0, 8).join(' ')}…"`, val: st.text, deep: st.depth >= 3 });
+  for (const st of P.stories || []) out.push({ k: 'story:' + st.id, topic: st.topic, story: st.text, depth: st.depth, mine: st.text.replace(/\.$/, ''), third: `the story about "${st.text.split(' ').slice(0, 8).join(' ').replace(/[.,;]$/, '')}…"`, val: st.text, deep: st.depth >= 3 });
+  // Everything the user wrote in the expanded profile takes the place of the invented
+  // particulars (their own fear replaces the generated one, and so on), and adds more to say.
+  const fromProfile = profileFacets(s, id);
+  for (const f of fromProfile) f.user = true;
+  for (const f of out) if (f.story && !(P.stories || []).find(x => x.text === f.story)?.generic) f.user = true;
+  const replaced = new Set(fromProfile.map(f => f.replaces).filter(Boolean));
+  return out.filter(f => !replaced.has(f.k)).concat(fromProfile);
+}
+
+const lc1 = (t) => t.charAt(0).toLowerCase() + t.slice(1);
+const firstPerson = (t) => /^(I|I'm|I've|My|We|We're|Me|When|At|In|Growing|Back|Once|Last|One)\b/.test(t);
+const LIFE_LEAD = { background: 'Quick background on me:', childhood: 'Growing up,', hometownLife: 'Back home,', school: 'In school,', careerStory: 'At work,', friendships: 'My friends back home —', milestones: 'Big moment for me:', memorable: 'Best story I have:', accomplishments: 'Proudest thing I\'ve done:', challenges: 'Hardest thing I\'ve been through:', ambitions: 'Someday,' };
+const LIFE_TOPIC = { background: 'home', childhood: 'childhood', hometownLife: 'home', school: 'school', careerStory: 'work', friendships: 'friends', milestones: 'family', memorable: 'embarrassing', accomplishments: 'pride', challenges: 'hardship', ambitions: 'future' };
+function profileFacets(s, id) {
+  const P = prof(s, id), out = [];
+  const third = (x) => their(s, id, x).replace(/\bI'm\b/g, pr(s, id, 3)).replace(/\bI\b/g, pr(s, id, 2)).replace(/\bme\b/g, pr(s, id, 0));
+  for (const x of items(P.favFoods).slice(0, 2)) out.push({ k: 'favFood:' + x, topic: 'food', mine: `nothing beats ${x}`, third: `${pr(s, id, 2)} loves ${third(x)}`, val: x, common: 'food', replaces: 'comfort', dev: [`I'd trade the veto for a plate of ${x} right now`] });
+  for (const x of items(P.favMusic).slice(0, 2)) out.push({ k: 'favMusic:' + x, topic: 'music', mine: `I could listen to ${x} all day`, third: `${pr(s, id, 2)} loves ${x}`, val: x, common: 'music', tease: `${cap(x)}? Okay, I see you.` });
+  for (const x of items(P.favShows).slice(0, 2)) out.push({ k: 'favShow:' + x, topic: 'tv', mine: `I've rewatched ${x} more times than I'd admit`, third: `${pr(s, id, 2)} loves ${x}`, val: x, common: 'tv' });
+  for (const x of items(P.favSports).slice(0, 2)) out.push({ k: 'favSport:' + x, topic: 'sports', mine: `I'm a die-hard ${x.replace(/^the /i, '')} fan`, third: `${pr(s, id, 3)} a ${x.replace(/^the /i, '')} fan`, val: x, common: 'sports', rival: true,
+    dev: [`I have no idea how ${x} is doing and it's killing me`, `The last ${x} game I watched before I came in still makes me mad`] });
+  for (const x of items(P.favActivities).slice(0, 2)) out.push({ k: 'favAct:' + x, topic: 'hobby', mine: `give me ${x} and I'm happy`, third: `${pr(s, id, 1)} happy place is ${third(x)}`, val: x });
+  for (const x of items(P.peeves).slice(0, 1)) out.push({ k: 'peeve:' + x, topic: 'house', mine: `my biggest pet peeve is ${x}`, third: `${pr(s, id, 1)} pet peeve is ${third(x)}`, val: x, irritant: true, replaces: 'peeve' });
+  for (const x of items(P.dislikes).slice(0, 2)) out.push({ k: 'dislike:' + x, topic: 'house', mine: `I can't stand ${x}`.replace("can't stand", 'have no patience for'), third: `${pr(s, id, 2)} hates ${third(x)}`, val: x });
+  for (const x of items(P.laughs).slice(0, 1)) out.push({ k: 'laughs:' + x, topic: 'humor', mine: `${x} gets me every single time`, third: `${third(x)} makes ${pr(s, id, 0)} laugh`, val: x });
+  for (const x of items(P.socialPref).slice(0, 1)) out.push({ k: 'social:' + x, topic: 'friends', mine: `honestly, I'm at my best in ${x}`, third: `${pr(s, id, 2)} prefers ${x}`, val: x });
+  for (const x of items(P.freeTime).slice(0, 1)) out.push({ k: 'free:' + x, topic: 'hobby', mine: `my perfect day off: ${x}`, third: `${pr(s, id, 1)} perfect day off is ${third(x)}`, val: x });
+  if (P.education) out.push({ k: 'education', topic: 'school', mine: `for school: ${P.education}`, third: `${pr(s, id, 2)} has ${third(P.education)}`, val: P.education });
+  if (P.age) out.push({ k: 'age', topic: 'age', mine: `I'm ${P.age}, for the record`, third: `${pr(s, id, 3)} ${P.age}`, val: String(P.age), tease: `${P.age}? No way.` });
+  for (const t of P.topics || []) out.push({ k: 'topic:' + t, topic: t === 'tv' || t === 'movies' || t === 'entertainment' ? 'tv' : t === 'fitness' || t === 'outdoors' ? 'hobby' : t, mine: `I'm really into ${(TOPIC_INTERESTS[t] || t).toLowerCase()}`, third: `${pr(s, id, 3)} into ${(TOPIC_INTERESTS[t] || t).toLowerCase()}`, val: TOPIC_INTERESTS[t] || t, common: t });
+  for (const x of items(P.customInterests).slice(0, 3)) out.push({ k: 'custom:' + x, topic: 'hobby', mine: `I'm really into ${x}`, third: `${pr(s, id, 3)} into ${x}`, val: x, common: 'custom:' + x.toLowerCase() });
+  for (const [k, lead] of Object.entries(LIFE_LEAD)) items(P[k]).slice(0, 3).forEach((x, i) => out.push({ k: `${k}:${i}`, topic: LIFE_TOPIC[k], story: firstPerson(x) ? x : `${lead} ${lc1(x)}`, mine: firstPerson(x) ? x : `${lead} ${lc1(x)}`, third: `${pr(s, id, 2)} told me about ${k === 'challenges' ? 'something hard' : k === 'childhood' ? 'growing up' : 'their life'}: "${x.split(' ').slice(0, 9).join(' ')}${x.split(' ').length > 9 ? '…' : ''}"`, val: x, depth: k === 'challenges' ? 3 : k === 'milestones' || k === 'friendships' ? 2 : 1, deep: k === 'challenges' }));
+  const VAL = { values: (x) => `something I live by: ${x}`, goals: (x) => `my big goal is ${x}`, careerGoals: (x) => `career-wise, I want ${x}`, motivations: (x) => `what keeps me going is ${x}`, passions: (x) => `I'm passionate about ${x}` };
+  for (const [k, f] of Object.entries(VAL)) for (const x of items(P[k]).slice(0, 2)) out.push({ k: `${k}:${x}`, topic: k === 'careerGoals' ? 'career' : 'values', mine: f(x), third: `${pr(s, id, 1)} ${k === 'values' ? 'rule to live by' : k === 'passions' ? 'passion' : 'goal'} is ${third(x)}`, val: x, depth: 2 });
+  for (const x of items(P.fears).slice(0, 1)) out.push({ k: 'fear', topic: 'fears', mine: `I'm terrified of ${x}`, third: `${pr(s, id, 3)} terrified of ${third(x)}`, val: x, comp: true, replaces: 'fear', tease: `${cap(x)}? Seriously?` });
+  // Private: insecurities and regrets come out only with someone they're close to.
+  for (const x of items(P.insecurities).slice(0, 1)) out.push({ k: 'insecure', topic: 'insecurity', mine: /^that\b/.test(x) ? `I worry ${x}` : `I worry about ${x}`, third: `${pr(s, id, 2)} worries ${/^that\b/.test(x) ? third(x) : 'about ' + third(x)}`, val: x, depth: 3, deep: true, private: true });
+  for (const x of items(P.regrets).slice(0, 1)) out.push({ k: 'regret', topic: 'hardship', mine: `my biggest regret is ${x}`, third: `${pr(s, id, 1)} biggest regret is ${third(x)}`, val: x, depth: 3, deep: true, private: true });
+  // Politics and religion: only from someone who is comfortable sharing, and only rarely.
+  const pol = P.politics || {};
+  if (pol.discloses && pol.enjoys && pol.party && pol.party !== 'undisclosed') {
+    const party = { unaffiliated: 'not affiliated with any party', independent: 'an independent', democrat: 'a Democrat', republican: 'a Republican', libertarian: 'a libertarian', green: 'with the Green Party', other: pol.views || 'my own thing' }[pol.party] || pol.party;
+    let look = pol.outlook && !['undisclosed', 'other', ''].includes(pol.outlook) ? (OUTLOOKS[pol.outlook] || pol.outlook).toLowerCase() : null;
+    if (look && look.slice(0, 6) === String(party).replace(/^(a|an) /, '').toLowerCase().slice(0, 6)) look = null;
+    out.push({ k: 'politics', topic: 'politics', politics: true, mine: `politically I'm ${party}${look && pol.party !== 'other' ? `, pretty ${look}` : ''}${pol.views && pol.party !== 'other' ? `. ${cap(pol.views)}` : ''}`, third: `${pr(s, id, 3)} ${party}`, val: pol.outlook || pol.party, rare: true });
+  }
+  const rel = P.religion || {};
+  if (rel.comfortable && rel.tradition && !/^(undisclosed|prefers? not)/i.test(rel.tradition)) {
+    const t = rel.tradition.trim(), none = /^(none|no religion|not religious)$/i.test(t);
+    const what = none ? 'not religious' : /^(agnostic|atheist)$/i.test(t) ? t.toLowerCase() : /^spiritual/i.test(t) || rel.spiritual ? 'spiritual, not really religious' : `${t}${rel.denomination ? ` (${rel.denomination})` : ''}`;
+    const miss = pickH([', and I miss my community back home on the weekends', ', and I really miss going to services', ', and my faith is getting me through this house', ', and I pray more in here than I do at home'], (s.cast[id]?.name || id) + 'faith');
+    out.push({ k: 'faith', topic: 'faith', faith: true, mine: `I'm ${what}${rel.practicing && !none ? miss : ''}`, third: `${pr(s, id, 3)} ${what}`, val: t, rare: true });
+  }
   return out;
 }
 
@@ -129,16 +188,46 @@ const DEBATES = [
   { k: 'shower', yv: 'Night.', nv: 'Morning.', label: 'night showers', q: 'shower at night or in the morning', yes: 'night, you go to bed clean', no: 'morning, it wakes you up' },
 ];
 const stance = (s, id, d) => hash((s.cast[id]?.name || id) + d.k) % 2 === 0;
-const stubborn = (s, id) => (has(s, id, 'stubborn') ? 30 : 0) + (has(s, id, 'argumentative') ? 30 : 0) + (100 - (s.cast[id]?.social?.temperament ?? 50)) / 2;
+const stubborn = (s, id) => { const p = persona(s, id); return (100 - p.patience) / 2.4 + (100 - p.temperament) / 2.4 + p.assertiveness / 4 + (has(s, id, 'stubborn') ? 15 : 0); };
 
 // Topic associations: what a conversation about X tends to wander into.
-const LINKS = { pets: ['home', 'family'], work: ['money', 'home', 'travel'], travel: ['food', 'money', 'fears'], fears: ['house', 'talents'], talents: ['tv', 'work'], food: ['home', 'family', 'house'], home: ['family', 'food', 'sleep'], house: ['sleep', 'food', 'fears'], tv: ['dating', 'sleep'], sleep: ['house', 'home'], family: ['childhood', 'home', 'money'], money: ['family', 'travel'], childhood: ['family', 'embarrassing'], dating: ['embarrassing', 'tv'], embarrassing: ['childhood', 'work'], career: ['work', 'money'], hobby: ['talents', 'tv'], hardship: ['family'], insecurity: ['childhood'] };
-const SAY = { fears: 'Fears', talents: 'Talents', house: 'House stuff', money: 'The money', tv: 'Guilty pleasures', home: 'Home', work: 'Jobs', food: 'Food', family: 'Family', pets: 'Pets', travel: 'Travel', sleep: 'Sleep', childhood: 'Growing up', dating: 'Dating', embarrassing: 'Embarrassing stories', career: 'Work', hobby: 'Hobbies', hardship: 'Serious stuff', insecurity: 'Serious stuff' };
-const TOPIC_WORD = { pets: 'pets', work: 'jobs', travel: 'travel', fears: 'what scares them', talents: 'hidden talents', food: 'food from home', home: 'home', house: 'life in the house', tv: 'guilty pleasures', sleep: 'sleep', family: 'family', money: 'what the money would mean', childhood: 'growing up', dating: 'dating', embarrassing: 'embarrassing moments', career: 'careers', hobby: 'hobbies', hardship: 'the hard years', insecurity: 'insecurities' };
+const LINKS = { politics: ['money', 'family', 'work'], faith: ['family', 'home', 'values'], values: ['faith', 'family', 'future'], future: ['career', 'money', 'values'], music: ['tv', 'childhood', 'hobby'], sports: ['childhood', 'hobby', 'tv'], school: ['childhood', 'work', 'friends'], friends: ['home', 'childhood'], humor: ['tv', 'embarrassing'], age: ['childhood', 'future'], pride: ['work', 'family'], pets: ['home', 'family'], work: ['money', 'home', 'travel'], travel: ['food', 'money', 'fears'], fears: ['house', 'talents'], talents: ['tv', 'work'], food: ['home', 'family', 'house'], home: ['family', 'food', 'sleep'], house: ['sleep', 'food', 'fears'], tv: ['dating', 'sleep'], sleep: ['house', 'home'], family: ['childhood', 'home', 'money', 'faith'], money: ['family', 'travel', 'politics'], childhood: ['family', 'embarrassing'], dating: ['embarrassing', 'tv'], embarrassing: ['childhood', 'work'], career: ['work', 'money'], hobby: ['talents', 'tv'], hardship: ['family'], insecurity: ['childhood'] };
+const SAY = { fears: 'Fears', talents: 'Talents', house: 'House stuff', money: 'The money', tv: 'Guilty pleasures', home: 'Home', work: 'Jobs', food: 'Food', family: 'Family', pets: 'Pets', travel: 'Travel', sleep: 'Sleep', childhood: 'Growing up', dating: 'Dating', embarrassing: 'Embarrassing stories', career: 'Work', hobby: 'Hobbies', hardship: 'Serious stuff', insecurity: 'Serious stuff', politics: 'Politics, somehow', faith: 'Faith', values: 'Life stuff', future: 'The future', music: 'Music', sports: 'Sports', school: 'School', friends: 'Friends back home', humor: 'What\'s funny', age: 'Ages', pride: 'Proud moments', videoGames: 'Video games', technology: 'Tech', reading: 'Books', fashion: 'Fashion', art: 'Art', photography: 'Photography', animals: 'Animals', collecting: 'Collecting', cooking: 'Cooking' };
+const TOPIC_WORD = { pets: 'pets', work: 'jobs', travel: 'travel', fears: 'what scares them', talents: 'hidden talents', food: 'food from home', home: 'home', house: 'life in the house', tv: 'guilty pleasures', sleep: 'sleep', family: 'family', money: 'what the money would mean', childhood: 'growing up', dating: 'dating', embarrassing: 'embarrassing moments', career: 'careers', hobby: 'hobbies', hardship: 'the hard years', insecurity: 'insecurities', politics: 'politics', faith: 'faith', values: 'what they live by', future: 'the future', music: 'music', sports: 'sports', school: 'school', friends: 'friends back home', humor: 'what makes them laugh', age: 'how old everyone is', pride: 'proudest moments', videoGames: 'video games', technology: 'tech', reading: 'books', fashion: 'fashion', art: 'art', photography: 'photography', animals: 'animals', collecting: 'collecting', cooking: 'cooking', career: 'careers' };
 
 // "I have a beagle named Biscuit" -> "you have a beagle named Biscuit"
 function youForm(mine) {
   return mine.replace(/^back home /, '').replace(/^if I win, /, 'if you win, ').replace(/\bI'm\b/g, "you're").replace(/\bI've\b/g, "you've").replace(/\bI\b/g, 'you').replace(/\bmy\b/g, 'your').replace(/\bmyself\b/g, 'yourself').replace(/\bme\b/g, 'you');
+}
+
+// Personality (0–100 dimensions plus communication and conflict styles), from the profile.
+const PERS = new WeakMap();
+export function persona(s, id) {
+  let m = PERS.get(s); if (!m) PERS.set(s, (m = {}));
+  return (m[id] ||= personalityOf(s.cast[id] || {}));
+}
+const LEADS = { storyteller: ['Okay, so ', 'Okay, listen. ', '', ''], analytical: ['Objectively, ', '', '', ''], blunt: ['', ''], diplomatic: ['Honestly, ', ''], playful: ['Okay, fun fact, ', 'Random, but ', ''], reserved: ['', '', 'Um, '], direct: ['So ', ''] };
+const REACT_BY = {
+  sarcastic: ['Groundbreaking.', 'Riveting.', 'Wow. Shocking.', 'Fascinating.', 'Bold.'],
+  warm: ['Okay, I love that.', 'Stop, that\'s cute.', 'Aw.', 'I love that for you.'],
+  reserved: ['Huh.', 'Oh.', 'Okay.', 'Interesting.'],
+};
+function reactFor(s, rng, id, notes) {
+  const p = persona(s, id);
+  if (p.humor > 75 && rng.chance((p.humor - 60) / 60)) { notes?.push({ joke: id }); return rng.pick(['Iconic.', 'That\'s a sitcom.', 'I\'m screaming.', 'Put that on a shirt.', 'Oh, that\'s going in my standup.', 'Chef\'s kiss.']); }
+  if (p.sarcasm > 65 && rng.chance(0.6)) return rng.pick(REACT_BY.sarcastic);
+  if (p.extroversion < 35 && rng.chance(0.6)) return rng.pick(REACT_BY.reserved);
+  if (p.empathy > 65 && rng.chance(0.4)) return rng.pick(REACT_BY.warm);
+  return fill(rng, 'react');
+}
+// May this person tell this listener this thing yet? Private and deep things need closeness or a
+// very open personality; politics and religion only come up rarely.
+function shareable(s, rng, a, b, f) {
+  const p = persona(s, a), close = bond(s, a, b).intimacy || 0;
+  if (f.private) return close >= 30 || (p.openness > 75 && close >= 15);
+  if (f.depth >= 2 || f.deep) return close >= 12 || p.openness >= 55 || rng.chance(p.openness / 160);
+  if (f.rare) return rng.chance(0.5);
+  return true;
 }
 
 // ------------------------------------------------------------------ Memory
@@ -200,25 +289,62 @@ const SETTINGS = {
 
 // One person shares something about themselves; the other reacts, relates or asks more.
 function exchange(s, rng, add, a, b, topic, day, notes) {
-  const fa = facets(s, a).filter(f => (!topic || f.topic === topic) && !knowsAbout(s, b, a, f.k));
+  const fa = facets(s, a).filter(f => (!topic || f.topic === topic) && !knowsAbout(s, b, a, f.k) && shareable(s, rng, a, b, f));
   if (!fa.length) return false;
-  const f = rng.pick(fa);
-  const l0 = f.story ? null : rng.pick(['', 'Okay, ', 'So ', 'Fun fact, ', 'Random, but ']);
-  const said = add(a, f.story ? [f.story] : [dot(lead(l0, f.mine)), `${cap(f.mine.replace(/\.$/, ''))}, by the way.`, `Did I tell you ${f.mine.replace(/\.$/, '')}?`]);
+  // What the user wrote about this person comes first; invented particulars fill in.
+  const f = rng.weighted(fa, x => x.user ? 4 : 1);
+  const pa = persona(s, a), pb = persona(s, b);
+  const l0 = f.story ? null : rng.pick(LEADS[pa.communication] || ['', 'Okay, ', 'So ']);
+  const said = add(a, f.story ? [dot(f.story)] : [dot(lead(l0, f.mine)), `${cap(f.mine.replace(/\.$/, ''))}, by the way.`, `Did I tell you ${f.mine.replace(/\.$/, '')}?`]);
   if (!said) return false;
   learnAbout(s, b, a, f.k, day);
-  notes.push({ teller: a, to: [b], k: f.k, third: f.third, mine: f.mine, topic: f.topic, depth: f.depth || (f.deep ? 2 : 1) });
+  notes.push({ teller: a, to: [b], k: f.k, third: f.third, mine: f.mine, topic: f.topic, depth: f.depth || (f.deep ? 2 : 1), private: !!f.private, close: Math.round(bond(s, a, b).intimacy || 0), open: persona(s, a).openness });
+  // Politics and religion: the listener engages only if they're comfortable; nobody argues
+  // about faith.
+  if (f.politics || f.faith) {
+    const lp = prof(s, b)[f.politics ? 'politics' : 'religion'] || {};
+    const willing = f.politics ? lp.enjoys && lp.discloses : lp.comfortable;
+    const own = facets(s, b).find(x => x.k === (f.politics ? 'politics' : 'faith'));
+    if (!willing || !own) { add(b, rng.pick(f.politics ? ['I don\'t really do politics.', 'Not touching that one.', 'Pass. Next topic.', 'I keep that private.'] : ['That\'s really nice.', 'I respect that.', 'Good for you.', 'That makes sense.'])); notes.push({ declined: b, topic: f.topic }); return f; }
+    if (!add(b, [dot(cap(own.mine)), dot(cap(own.mine.split(',')[0]))])) return f;
+    learnAbout(s, a, b, own.k, day); notes.push({ teller: b, to: [a], k: own.k, third: own.third, mine: own.mine, topic: own.topic, depth: 1 });
+    if (f.politics && own.val !== f.val) add(a, rng.pick(pa.patience > 50 && pb.patience > 40 ? ['We\'d disagree on a lot.', 'Fair enough.', 'Respect.', 'Different worlds.'] : ['Oh, here we go.', 'Okay, we\'re not doing this.', 'Agree to disagree.']));
+    else if (f.faith && own.val !== f.val) add(a, rng.pick(['I love that.', 'That\'s beautiful.', 'I respect that a lot.', 'We should compare notes sometime.']));
+    else add(a, rng.pick(['Same here.', 'Look at us.', 'That\'s nice to hear.']));
+    if (f.politics && own.val !== f.val) notes.push({ disagreeCivil: [a, b], topic: 'politics' });
+    return f;
+  }
   // The listener's response depends on who they are and what it was.
-  const style = styleOf(s.cast[b]);
-  if (f.tease && (style === 'goofy' || style === 'sarcastic' || has(s, b, 'funny') || rng.chance(0.3)) && rng.chance(0.7)) { if (add(b, f.tease)) notes.push({ tease: b, about: a }); }
-  else if (f.deep || f.depth >= 3) add(b, rng.pick(['That\'s so much.', 'I had no idea.', 'Thank you. Really.', 'Come here.', 'I\'m so sorry.']));
-  else add(b, fill(rng, 'react'));
+  const tp = (pb.humor * 0.7 + pb.sarcasm * 0.5) / 100;
+  if (f.tease && rng.chance(0.08 + tp * 0.85)) {
+    if (add(b, f.tease)) {
+      notes.push({ tease: b, about: a });
+      // A sarcastic tease to someone who takes things literally lands wrong.
+      if (pb.sarcasm > 60 && pa.sarcasm < 35 && pa.humor < 50 && rng.chance(0.6)) { add(a, rng.pick(['Wait, are you making fun of me?', 'Is that bad?', 'Why are you saying it like that?'])); add(b, rng.pick(['No! Joking.', 'I was kidding.', 'It\'s a joke, babe.'])); notes.push({ misread: a, by: b }); }
+    }
+  }
+  else if (f.deep || f.depth >= 3) add(b, pb.empathy > 60 ? rng.pick(['Come here.', 'I\'m so sorry.', 'Thank you. Really.', 'That\'s so much.']) : rng.pick(['Oh. Wow.', 'That\'s heavy.', 'Damn.', 'I had no idea.']));
+  else add(b, reactFor(s, rng, b, notes));
+  // Something they turn out to have in common.
+  const saidHere = (id, k) => notes.some(q => q.teller === id && q.k === k);
+  const shared = f.common && facets(s, b).find(x => x.common === f.common && !knowsAbout(s, a, b, x.k) && !saidHere(b, x.k));
+  if (shared && rng.chance(0.8)) {
+    const ok = add(b, [`Wait. ${dot(cap(shared.mine))}`, `${cap(shared.mine)} too.`]);
+    if (ok) {
+      learnAbout(s, a, b, shared.k, day);
+      notes.push({ teller: b, to: [a], k: shared.k, third: shared.third, mine: shared.mine, topic: shared.topic, depth: 1 }, { common: f.common, between: [a, b], vals: [f.val, shared.val] });
+      if (f.rival && shared.rival && shared.val !== f.val) add(a, rng.pick([`${shared.val}? We can't be friends.`, `Oh no. ${shared.val}.`]));
+      else add(a, rng.pick(['No way.', 'Okay, we\'re friends now.', 'Finally, someone.', 'Stop. Same.']));
+      bondEvent(s, a, b, { fun: 4, intimacy: 2 }, day, `Found out they're both into ${f.common.replace(/^custom:/, '')}`);
+      return f;
+    }
+  }
   // Relate with their own version, or ask, or tease.
-  const fb = facets(s, b).filter(x => x.topic === f.topic && !knowsAbout(s, a, b, x.k) && !x.story);
+  const fb = facets(s, b).filter(x => x.topic === f.topic && !knowsAbout(s, a, b, x.k) && !x.story && !saidHere(b, x.k) && shareable(s, rng, b, a, x));
   if (fb.length && rng.chance(0.75)) {
     const g = rng.pick(fb);
     const ok = add(b, [dot(lead(rng.pick(['See, ', 'Okay, well ', 'Ha. ', 'Mine is worse — ', '']), g.mine)), `${cap(g.mine.replace(/\.$/, ''))}, so I get it.`]);
-    if (ok) { learnAbout(s, a, b, g.k, day); notes.push({ teller: b, to: [a], k: g.k, third: g.third, mine: g.mine, topic: g.topic, depth: 1 }); if (g.tease && rng.chance(0.5) && add(a, g.tease)) notes.push({ tease: a, about: b }); else add(a, fill(rng, 'react')); }
+    if (ok) { learnAbout(s, a, b, g.k, day); notes.push({ teller: b, to: [a], k: g.k, third: g.third, mine: g.mine, topic: g.topic, depth: 1 }); if (g.tease && rng.chance(0.5) && add(a, g.tease)) notes.push({ tease: a, about: b }); else add(a, reactFor(s, rng, a, notes)); }
   } else if (f.dev && rng.chance(0.5)) {
     const usedDev = (T(s).devs[a] ||= []);
     const d = (f.dev || []).find(x => !usedDev.includes(x) && add.can(a, `${x}.`));
@@ -245,22 +371,29 @@ function debate(s, rng, add, ids, day, notes, out) {
   const sa = stance(s, a, d), sb = stance(s, b, d);
   if (!add(a, [`Settle something for me: ${d.q}?`, `Okay, important question. ${cap(d.q)}?`, `${cap(d.q)}? Go.`])) return false;
   T(s).debates[d.k + ':' + pkey(a, b)] = day;
-  add(b, [`${cap(sb ? d.yes : d.no)}.`, sb ? d.yv : d.nv]);
+  add(b, [dot(cap(sb ? d.yes : d.no)), sb ? d.yv : d.nv]);
   if (sa === sb) { add(a, fill(rng, 'agree')); notes.push({ debate: d.k, agree: [a, b] }); return true; }
-  add(a, [`${fill(rng, 'push')} ${cap(sa ? d.yes : d.no)}.`, `${fill(rng, 'push')} ${sa ? d.yv : d.nv}`]);
+  add(a, [`${fill(rng, 'push')} ${dot(cap(sa ? d.yes : d.no))}`, `${fill(rng, 'push')} ${sa ? d.yv : d.nv}`]);
   for (const x of ids.slice(2)) add(x, [`${stance(s, x, d) ? d.yv : d.nv} Sorry, ${n(s, stance(s, x, d) === sa ? b : a)}.`]);
-  const heat = (stubborn(s, a) + stubborn(s, b)) / 2 + (getRel(s, a, b).aff < 0 ? 20 : 0) + rng.int(0, 30);
+  const heat = (stubborn(s, a) + stubborn(s, b)) / 2 + (getRel(s, a, b).aff < 0 ? 20 : 0) + rng.int(0, 30) - 10;
   if (heat > 70) {
     // It stops being about the hot dog.
     const loser = stubborn(s, a) > stubborn(s, b) ? b : a, winner = loser === a ? b : a;
     const L = d.label;
     const m0 = out.length;
-    const w1 = add(winner, [`You always have to be right about everything in here.`, `This is how every conversation with you goes, ${n(s, loser)}.`, `Why are you yelling about ${L}?`, `It's ${L}. Why is your face red?`, `You do this every time somebody disagrees with you.`]);
-    const l1 = w1 && add(loser, [`I'm not yelling. You're being condescending about ${L}.`, `Wow. Okay. Over ${L}.`, `Don't talk to me like I'm a child over ${L}.`, `I'm done. Enjoy being right about ${L}.`]);
+    const W = rng.shuffle([`You always have to be right about everything in here.`, `This is how every conversation with you goes, ${n(s, loser)}.`, `Why are you yelling about ${L}?`, `It's ${L}. Why is your face red?`, `You do this every time somebody disagrees with you.`]);
+    const w1 = add(winner, W);
+    const yelled = w1 && /yelling|face red/.test(w1);
+    const l1 = w1 && add(loser, rng.shuffle((yelled ? [`I'm not yelling. You're being condescending about ${L}.`] : []).concat([`Wow. Okay. Over ${L}.`, `Don't talk to me like I'm a child over ${L}.`, `I'm done. Enjoy being right about ${L}.`, `That's rich, coming from you.`])));
     if (!l1) { out.length = m0; add(b, rng.pick(['Agree to disagree.', 'Unbelievable.'])); notes.push({ debate: d.k, disagree: [a, b] }); return true; }
-    out.push({ sp: null, t: `${n(s, loser)} walks off. ${n(s, winner)} keeps going to whoever's left.` });
-    irritate(s, loser, winner, 8, day, `got condescending about ${d.q}`, null);
-    if (heat > 85) raiseConflict(s, loser, winner, 'squabble', day, { topic: d.q.replace(/^(is|are|does|do) /, ''), severity: 12 });
+    // How it ends depends on how each of them handles conflict.
+    const cs = persona(s, loser).conflict, mediator = ids.slice(2).find(x => persona(s, x).conflict === 'mediate');
+    if (mediator && add(mediator, [`Okay. Both of you. It's ${L}.`, `We are not doing this over ${L}.`])) { out.push({ sp: null, t: `${n(s, mediator)} steps between them. It cools off, mostly.` }); notes.push({ mediated: mediator }); }
+    else if (cs === 'confront' && add(loser, [`No, finish your thought. Say what you actually mean.`, `Say it. Whatever you're really mad about, say it.`])) out.push({ sp: null, t: `${n(s, winner)} doesn't, and ${n(s, loser)} eventually storms off.` });
+    else if (cs === 'compromise' && add(loser, ['Fine. You\'re wrong, but fine.', 'Okay. Truce.'])) out.push({ sp: null, t: `They let it drop, a little stiffly.` });
+    else out.push({ sp: null, t: `${n(s, loser)} walks off. ${n(s, winner)} keeps going to whoever's left.` });
+    irritate(s, loser, winner, cs === 'grudge' ? 14 : cs === 'compromise' ? 4 : 8, day, `got condescending about ${d.q}`, null);
+    if (heat > 85) raiseConflict(s, loser, winner, 'squabble', day, { topic: d.label, severity: 12 });
     adjust(s, loser, winner, -5, -2); adjust(s, winner, loser, -3, 0);
     notes.push({ debate: d.k, fight: [loser, winner] });
     return 'fight';
@@ -277,7 +410,7 @@ function callback(s, rng, add, a, b, day, notes, tx) {
   if (!known.length) return false;
   const f = rng.pick(known);
   const m = tx.mark();
-  const q = add(a, [`${cap(youForm(f.mine))} — I keep thinking about that.`, `Earlier you said ${youForm(f.mine)}. Is that on your mind in here?`, `Wait, go back. ${cap(youForm(f.mine))}?`]);
+  const q = add(a, [`You said ${youForm(f.mine)} — I keep thinking about that.`, `Earlier you said ${youForm(f.mine)}. Is that on your mind in here?`, `Wait, go back. ${cap(youForm(f.mine))}?`]);
   if (!q) return false;
   const d = useDev(s, b, f, add, rng);
   if (!d) { tx.undo(m); return false; }
@@ -304,12 +437,17 @@ function gameDrift(s, rng, add, a, b, day, notes, out) {
   return false;
 }
 
+const sharedTopics = (s, a, b) => { const A = new Set(prof(s, a).topics || []); return (prof(s, b).topics || []).filter(x => A.has(x)).length; };
+
 // ------------------------------------------------------------------ Scenes
 function pickPair(s, rng, ctx) {
   const ppl = ctx.people.filter(x => s.hg[x]?.status === 'active');
   if (ppl.length < 2) return null;
-  const a = rng.weighted(ppl, x => 1 + (s.cast[x].social.social || 50) / 40);
-  const b = rng.weighted(ppl.filter(x => x !== a), x => Math.max(0.2, 1.3 + getRel(s, a, x).aff / 40 + bond(s, a, x).fun / 30 + (facets(s, x).some(f => !knowsAbout(s, a, x, f.k)) ? 1 : 0)));
+  // Talkative, sociable people start more conversations; people with something in common, or
+  // who haven't heard each other's stories yet, find each other.
+  const a = rng.weighted(ppl, x => { const p = persona(s, x); return 0.4 + p.sociability / 60 + p.extroversion / 80; });
+  const pa = persona(s, a);
+  const b = rng.weighted(ppl.filter(x => x !== a), x => { const p = persona(s, x); return Math.max(0.2, 1.1 + getRel(s, a, x).aff / 40 + bond(s, a, x).fun / 30 + (facets(s, x).some(f => !knowsAbout(s, a, x, f.k)) ? 1 : 0) + (sharedTopics(s, a, x) * 0.5) + (Math.abs(p.humor - pa.humor) < 20 ? 0.4 : 0) + p.extroversion / 200); });
   return b ? [a, b] : null;
 }
 
@@ -363,8 +501,10 @@ export const conversation = drafting(function conversation(s, rng, ctx, slot = '
       const c = rng.pick(ctx.people.filter(x => !who.includes(x) && s.hg[x]?.status === 'active'));
       if (c) {
         const m2 = tx.mark();
-        lines.push({ sp: null, t: `${n(s, c)} wanders in${rng.chance(0.5) ? ' with a bowl of cereal' : ''} and sits down.` });
-        add(c, rng.pick(['What are we talking about?', 'What did I miss?', 'Who are we judging?', 'Is this private?']));
+        const pc = persona(s, c);
+        if (pc.assertiveness > 65 && pc.extroversion > 55) { lines.push({ sp: null, t: `${n(s, c)} walks in mid-sentence and cuts right in.` }); add(c, rng.pick(['Sorry — wait, what?', 'Hold on, back up.', 'Okay, I need context.'])); notes.push({ interrupt: c }); }
+        else if (persona(s, a).sociability > 65) { lines.push({ sp: null, t: `${n(s, a)} waves ${n(s, c)} over.` }); add(a, rng.pick([`${n(s, c)}, get over here.`, `${n(s, c)}! Come sit.`])); notes.push({ invite: c, by: a }); }
+        else { lines.push({ sp: null, t: `${n(s, c)} wanders in${rng.chance(0.5) ? ' with a bowl of cereal' : ''} and sits down.` }); add(c, rng.pick(['What are we talking about?', 'What did I miss?', 'Who are we judging?', 'Is this private?'])); }
         add(rng.pick([a, b]), rng.pick([`${SAY[topic] || cap(topic)}.`, `${SAY[topic] || cap(topic)}. Keep up.`]));
         if (exchange(s, rng, add, c, rng.pick([a, b]), topic, day, notes)) who.push(c);
         else if (rng.chance(0.6) && debate(s, rng, add, [c, a, b], day, notes, lines)) who.push(c);
@@ -373,11 +513,21 @@ export const conversation = drafting(function conversation(s, rng, ctx, slot = '
     }
   }
   if (rng.chance(0.3) && !notes.some(x => x.debate)) debate(s, rng, add, [a, b], day, notes, lines);
+  // A promise made, or one called in.
+  const owed = (T(s).promises ||= []).find(p => !p.recalled && p.day < day && ((p.from === a && p.to === b) || (p.from === b && p.to === a)));
+  if (owed && rng.chance(0.5)) {
+    if (add(owed.to, [`You still owe me ${owed.what}, by the way.`, `Don't think I forgot about ${owed.what}.`])) { add(owed.from, rng.pick(['I know. I know.', 'It\'s happening.', 'First week out.'])); owed.recalled = day; notes.push({ promiseRecalled: owed }); }
+  } else if (getRel(s, a, b).aff > 35 && rng.chance(0.25)) {
+    const f = whatKnows(s, a, b).find(x => x.k === 'comfort' || x.k.startsWith('favFood') || x.k === 'trip');
+    if (f && add(a, f.k === 'trip' ? `When this is over, I'm coming with you to ${f.val}.` : `When we get out, I'm buying you ${f.val}.`)) { add(b, rng.pick(['Deal.', 'I\'m holding you to that.', 'You promise?'])); const what = f.k === 'trip' ? `a trip to ${f.val}` : f.val; T(s).promises.push({ from: a, to: b, what, day }); notes.push({ promise: { from: a, to: b, what } }); }
+  }
   // Someone leaves; the two left may turn to the game.
-  if (who.length > 2) { const l = who.pop(); lines.push({ sp: null, t: `${n(s, l)} heads off ${rng.pick(['to shower', 'to lie down', 'when the Diary Room calls', 'to start dinner'])}.` }); }
+  if (who.length > 2 && !notes.some(q => q.fight)) { const l = who.pop(); lines.push({ sp: null, t: `${n(s, l)} heads off ${rng.pick(['to shower', 'to lie down', 'when the Diary Room calls', 'to start dinner'])}.` }); }
   if (rng.chance(ctx.phase === 'campaign' || ctx.phase === 'preNoms' ? 0.45 : 0.2)) gameDrift(s, rng, add, a, b, day, notes, lines);
   const spoken = lines.filter(l => l.sp).length;
-  if (spoken < 3 || !notes.some(x => x.k || x.debate || x.callback || x.apology)) return null;
+  // A real conversation has more than one beat; a three-line swap of facts isn't a scene.
+  const beats = notes.filter(x => x.k || x.debate || x.callback || x.apology || x.promise || x.promiseRecalled || x.game || x.common).length;
+  if (spoken < 4 || beats < 2) return null;
   return finish(s, ctx, { type: 'convo', who, where, how, lines, notes, path, day });
 });
 
@@ -476,13 +626,13 @@ function knowQuiz(s, rng, ctx, ids, add, notes) {
     if (!subj) continue;
     const f = rng.pick(facets(s, subj).filter(x => !x.story && x.val && knowsAbout(s, host, subj, x.k)));
     if (!f) continue;
-    const label = { pet: 'pet\'s name', firstJob: 'first job', trip: 'dream trip', fear: 'biggest fear', talent: 'secret talent', comfort: 'comfort food', miss: 'thing they miss most', peeve: 'pet peeve', guilty: 'guilty pleasure', hometown: 'hometown', job: 'job back home' }[f.k];
+    const label = { pet: 'pet\'s name', firstJob: 'first job', trip: 'dream trip', fear: 'biggest fear', talent: 'secret talent', comfort: 'comfort food', miss: 'thing they miss most', peeve: 'pet peeve', guilty: 'guilty pleasure', hometown: 'hometown', job: 'job back home', favFood: 'favorite food', favMusic: 'favorite music', favSport: 'team', favShow: 'favorite show', age: 'age' }[f.k.split(':')[0]];
     if (!label) continue;
     if (!add(host, `${n(s, p)}: ${n(s, subj)}'s ${label}.`)) continue;
     asked++;
     if (knowsAbout(s, p, subj, f.k)) { add(p, `${cap(f.val)}.`); add(host, rng.pick(['Correct.', 'Point.', 'Okay, smarty.'])); notes.push({ quiz: p, subj, right: true, k: f.k }); }
     else {
-      const wrong = POOL[{ pet: 'petName', firstJob: 'firstJob', trip: 'trip', fear: 'fear', talent: 'talent', comfort: 'comfort', miss: 'miss', peeve: 'peeve', guilty: 'guilty' }[f.k]];
+      const wrong = POOL[{ pet: 'petName', firstJob: 'firstJob', trip: 'trip', fear: 'fear', talent: 'talent', comfort: 'comfort', favFood: 'comfort', miss: 'miss', peeve: 'peeve', guilty: 'guilty' }[f.k.split(':')[0]]];
       const guess = wrong ? rng.pick(wrong.filter(x => x !== f.val)) : 'no idea';
       add(p, `${cap(guess)}?`); add(subj, `It's ${f.val}. ${rng.pick(['Unbelievable.', 'Nobody listens to me.', 'Wow.', 'I feel so seen.'])}`);
       learnAbout(s, p, subj, f.k, ctx.day);
@@ -494,10 +644,11 @@ function knowQuiz(s, rng, ctx, ids, add, notes) {
 }
 function comfortCook(s, rng, ctx, ids, add, notes) {
   const [cook, ...rest] = ids;
-  const target = rest.find(x => knowsAbout(s, cook, x, 'comfort')) || rest[0];
+  const food = (id) => facets(s, id).find(x => x.k === 'comfort' || x.k.startsWith('favFood:'));
+  const target = rest.find(x => food(x) && knowsAbout(s, cook, x, food(x).k)) || rest.find(x => food(x));
   if (!target) return null;
-  const f = facets(s, target).find(x => x.k === 'comfort');
-  if (!knowsAbout(s, cook, target, 'comfort')) { add(cook, rng.pick(['What\'s your comfort food?', 'Homesick food. Go.', 'What do you miss eating?'])); add(target, `${cap(f.val)}. Why?`); learnAbout(s, cook, target, 'comfort', ctx.day); }
+  const f = food(target);
+  if (!knowsAbout(s, cook, target, f.k)) { add(cook, rng.pick(['What\'s your comfort food?', 'Homesick food. Go.', 'What do you miss eating?'])); add(target, `${cap(f.val)}. Why?`); learnAbout(s, cook, target, f.k, ctx.day); }
   else add(cook, `${n(s, target)}, sit down. I'm attempting ${f.val} with whatever is in that pantry.`);
   add(target, rng.pick([`You're going to ruin ${f.val} for me.`, `There is no way you can make ${f.val} with what we have.`]));
   lines(add, rng, cook, [`We have no ${rng.pick(['fresh herbs', 'stock', 'butter', 'cream'])}, so I'm improvising.`, `It's ${f.val} in spirit.`]);
@@ -536,7 +687,7 @@ function prank(s, rng, ctx, ids, add, notes) {
   const [h, ...o] = ids;
   const mark = ctx.people.filter(x => s.hg[x]?.status === 'active' && !ids.includes(x)).sort((a, b) => bond(s, h, b).fun - bond(s, h, a).fun)[0];
   if (!mark) return null;
-  const peeve = facets(s, mark).find(x => x.k === 'peeve' && knowsAbout(s, h, mark, 'peeve'));
+  const peeve = facets(s, mark).find(x => x.k.startsWith('peeve') && knowsAbout(s, h, mark, x.k));
   const fear = facets(s, mark).find(x => x.k === 'fear' && knowsAbout(s, h, mark, 'fear'));
   const what = fear && !/needles|heights|deep water/.test(fear.val) ? `paper ${fear.val.replace(/s$/, '')} cutouts under ${n(s, mark)}'s pillow` : peeve ? `a monument to ${n(s, mark)}'s pet peeve — ${peeve.val} — right on the bunk` : `every one of ${n(s, mark)}'s socks tied together`;
   add(h, `Okay. ${cap(what)}.`);
@@ -601,7 +752,7 @@ function finish(s, ctx, x) {
 function describeBeats(s, x) {
   return x.notes.map(q => q.callback ? `follow-up: ${n(s, q.teller)} adds something new about ${q.third}` : q.teller && q.mine ? `${n(s, q.teller)} tells ${q.to.map(t => n(s, t)).join(' and ')} that ${q.mine.replace(/^I\b/, n(s, q.teller))}`
     : q.debate ? `argument about ${DEBATES.find(d => d.k === q.debate)?.q}${q.fight ? ` that gets personal between ${q.fight.map(t => n(s, t)).join(' and ')}` : ''}`
-    : q.callback ? `follow-up on ${q.third}` : q.apology ? `${n(s, q.apology[0])} apologizes to ${n(s, q.apology[1])}` : q.game ? `game talk about ${n(s, q.game)}` : q.cooked ? `${n(s, q.by)} cooks ${q.cooked} for ${n(s, q.for)}` : q.tease ? `${n(s, q.tease)} teases ${n(s, q.about)}` : q.joke ? `new inside joke: ${q.joke}` : q.jokeback ? `callback to their inside joke (${q.jokeback})` : q.quiz ? `quiz question for ${n(s, q.quiz)} about ${n(s, q.subj)} (${q.right ? 'right' : 'wrong'})` : '').filter(Boolean).join('; ');
+    : q.callback ? `follow-up on ${q.third}` : q.apology ? `${n(s, q.apology[0])} apologizes to ${n(s, q.apology[1])}` : q.game ? `game talk about ${n(s, q.game)}` : q.cooked ? `${n(s, q.by)} cooks ${q.cooked} for ${n(s, q.for)}` : q.tease ? `${n(s, q.tease)} teases ${n(s, q.about)}` : q.joke ? `new inside joke: ${q.joke}` : q.jokeback ? `callback to their inside joke (${q.jokeback})` : q.common ? `they discover a shared interest (${q.common})` : q.promise ? `${n(s, q.promise.from)} promises ${n(s, q.promise.to)} ${q.promise.what}` : q.promiseRecalled ? `${n(s, q.promiseRecalled.to)} reminds ${n(s, q.promiseRecalled.from)} of an earlier promise (${q.promiseRecalled.what})` : q.misread ? `${n(s, q.misread)} takes ${n(s, q.by)}'s joke the wrong way` : q.declined ? `${n(s, q.declined)} politely declines to discuss ${q.topic}` : q.interrupt ? `${n(s, q.interrupt)} interrupts` : q.quiz ? `quiz question for ${n(s, q.quiz)} about ${n(s, q.subj)} (${q.right ? 'right' : 'wrong'})` : '').filter(Boolean).join('; ');
 }
 
 // For the Diary Room: what this person took away from a conversation.
@@ -616,6 +767,13 @@ export function talkRecall(s, id, e) {
     else if (q.cooked && q.for === id) out.push(`${n(s, q.by)} tried to make me ${q.cooked}. ${q.good ? 'It tasted like home.' : 'It did not taste like home. It still meant a lot.'}`);
     else if (q.quiz === id && !q.right) out.push(`I blanked on ${n(s, q.subj)} in the quiz. That's on me; I need to listen better.`);
     else if (q.gameNote && q.by === id) out.push(`${q.gameNote}. Note to self.`);
+    else if (q.common && q.between.includes(id)) { const o = q.between.find(x => x !== id); out.push(`Turns out ${n(s, o)} and I are both into ${String(q.common).replace(/^custom:/, '').replace(/^tv$/, 'TV')}. I did not see that coming.`); }
+    else if (q.promise && (q.promise.from === id || q.promise.to === id)) out.push(q.promise.from === id ? `I promised ${n(s, q.promise.to)} ${q.promise.what} when we get out. I meant it.` : `${n(s, q.promise.from)} promised me ${q.promise.what}. I'm going to collect.`);
+    else if (q.misread === id) out.push(`I think ${n(s, q.by)} was joking. I genuinely could not tell.`);
+    else if (q.declined === id) out.push(`I'm not getting into ${q.topic === 'politics' ? 'politics' : 'that'} in this house. Nothing good comes from it.`);
+    else if (q.teller && q.teller !== id && q.to.includes(id) && q.private) out.push(`${n(s, q.teller)} told me something I don't think anyone else in here knows. I'm keeping it that way.`);
   }
+  // What they still haven't told anyone (the viewers hear it; the house doesn't).
+  if (!out.length) { const hidden = facets(s, id).find(f => f.private && !Object.keys(s.cast).some(o => knowsAbout(s, o, id, f.k))); if (hidden) out.push(`Nobody in here knows ${hidden.mine.replace(/^I worry/, 'how much I worry').replace(/^my biggest regret is/, 'that my biggest regret is')}.`); }
   return out.slice(0, 3);
 }
