@@ -11,7 +11,7 @@
 const SYSTEM = `You write dialogue for a Big Brother live-feeds simulator.
 The simulation has ALREADY decided what happens in this scene. You are given:
 - "beats": what happens and what information changes hands. Every beat must happen in your dialogue, with the same outcome.
-- "participants": each person's personality, speaking style, background and mood. Different people must sound different.
+- "participants": each person's personality, speaking style, background, mood, and an explicit "pronouns" object (subject, object, determiner, possessive, reflexive). Different people must sound different.
 - "relationships": how each pair actually relates (fun friends, confidants, strategic allies, romance, betrayed, rivals).
 - "knows": the facts each person knows. A person may only state facts listed for them.
 - "recentlyDiscussed": what these people already talked about in the last few days. Do not repeat those conversations; move on from them.
@@ -21,6 +21,8 @@ The simulation has ALREADY decided what happens in this scene. You are given:
 Avoid stock phrases ("it is what it is", "lift a finger", "close since Day 1", "nothing personal", "bank on it"); say the specific thing instead.
 Write it like real, unscripted live feeds: people interrupt, joke, hedge, change the subject, ramble, get emotional or awkward, and say things in their own way.
 Hard rules:
+- Use each participant's supplied pronouns exactly when referring to that person. Never default everyone to they/them. Never transfer one person's pronouns to another person. If the referent is ambiguous, repeat the person's nickname instead of guessing.
+- A speaking Houseguest speaks about themself in first person (I/me/my), not by their own name or nickname in third person. Diary Room answers are always first person. Third-person self-reference is allowed only for an unmistakable joke or deliberate bit.
 - Only the listed participants speak. Use their "id" values exactly as "sp". Use null for short stage directions.
 - Do not add events, votes, nominations, competition results, powers, alliances, promises or secrets that are not in the beats.
 - Never reveal anything a speaker doesn't know. Guesses must sound like guesses ("I think", "maybe").
