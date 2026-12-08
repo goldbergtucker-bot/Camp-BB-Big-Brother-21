@@ -1,3 +1,4 @@
+import { pronounsOf } from '../core/pronouns.js';
 // The season's persistent record of what actually happened between people.
 //
 // Every generator (Live Feeds, Diary Rooms, nominations, episodes, the stats pages) reads the same
@@ -153,8 +154,7 @@ export function memoryOf(s, e, me, other) {
   if (e.kind === 'defended' && e.actor === other) return `${N} stuck up for me ${day} when people were talking behind my back`;
   return null;
 }
-const PRN = { M: ['him', 'his', 'he'], F: ['her', 'her', 'she'], NB: ['them', 'their', 'they'] };
-function pr(s, id, i) { return (PRN[s.cast[id]?.gender] || PRN.NB)[i]; }
+function pr(s, id, i) { const p = pronounsOf(s.cast[id]); return [p.object, p.determiner, p.subject][i]; }
 
 // The most meaningful shared moment (romance excluded), preferring the more personal kinds.
 export function bestMemory(s, me, other, day = 999) {
