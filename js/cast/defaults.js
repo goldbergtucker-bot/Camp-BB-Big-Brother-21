@@ -1,6 +1,7 @@
 // Default placeholder cast: 16 original, fictional houseguests (no real people).
 // Users replace names, portraits, stats and personalities in the Cast editor.
 import { clamp } from '../core/util.js';
+import { pronounDefaults } from '../core/pronouns.js';
 
 const DEFAULTS = [
   ['Avery Lennox', 'F', 'Bubbly event planner who befriends everyone in the first hour. Emotional and loyal, wears her heart on her sleeve.', ['outgoing', 'friendly', 'emotional', 'loyal', 'playful']],
@@ -73,7 +74,7 @@ export function makeHouseguest(name, gender, description, traits, i) {
   const { comp, social } = statsFor(traits, i);
   return {
     id: 'hg' + (i + 1) + '_' + name.split(' ')[0].toLowerCase().replace(/[^a-z]/g, ''),
-    name, nickname: name.split(' ')[0], gender, description, traits,
+    name, nickname: name.split(' ')[0], gender, pronouns: pronounDefaults(gender), description, traits,
     portrait: placeholderPortrait(name, i), portraitIsPlaceholder: true,
     comp, social,
     voice: { catchphrases: [], profanity: 30, verbosity: 50, humor: traits.includes('funny') ? 80 : 40 },
