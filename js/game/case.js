@@ -13,6 +13,7 @@
 // threats, grudges, keeping shields, protecting a partner, controlling information, the jury
 // endgame, self-preservation). Two houseguests looking at the same T can want T out for
 // completely different reasons — or one of them won't want T out at all.
+import { pronounsOf } from '../core/pronouns.js';
 import { getRel } from '../social/relationships.js';
 import { bond } from '../social/bonds.js';
 import { knows } from '../social/knowledge.js';
@@ -31,8 +32,7 @@ function tailFor(s, v, k, t) { const st = styleOf(s.cast[v]); const T = s.cast[t
 const n = (s, id) => s.cast[id]?.nickname || '?';
 const has = (s, id, t) => (s.cast[id]?.traits || []).includes(t);
 const activeIds = (s) => Object.keys(s.hg).filter(id => s.hg[id].status === 'active');
-const PRON = { M: ['him', 'his', 'he'], F: ['her', 'her', 'she'], NB: ['them', 'their', 'they'] };
-const pr = (s, id, i) => (PRON[s.cast[id]?.gender] || PRON.NB)[i];
+const pr = (s, id, i) => { const p = pronounsOf(s.cast[id]); return [p.object, p.determiner, p.subject][i]; };
 const listNames = (a) => a.length <= 1 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
 const alive = (s, id) => s.hg[id] && (s.hg[id].status === 'active' || s.hg[id].status === 'comeback');
 const ordinal = (k) => ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth'][k] || `${k}th`;
