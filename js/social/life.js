@@ -1,6 +1,7 @@
 // Everyday life in Camp BB: interest-driven activities, personal storytelling, group dynamics,
 // emotional moments and romance. Who does what comes from each person's interests, mood and
 // relationships; a novelty memory keeps the same people from doing the same thing every day.
+import { pronounsOf } from '../core/pronouns.js';
 import { clamp } from '../core/util.js';
 import { persona } from './convo.js';
 import { getRel } from './relationships.js';
@@ -26,8 +27,7 @@ const likes = (s, id, k) => (prof(s, id)?.interests || []).includes(k);
 const has = (s, id, t) => s.cast[id].traits.includes(t);
 const cap1 = (t) => t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
 const lc1 = (t) => t && !/^I\b/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t;
-const PRON = { M: ['him', 'his', 'he'], F: ['her', 'her', 'she'], NB: ['them', 'their', 'they'] };
-const pr = (s, id, i) => (PRON[s.cast[id].gender] || PRON.NB)[i];
+const pr = (s, id, i) => { const p = pronounsOf(s.cast[id]); return [p.object, p.determiner, p.subject][i]; };
 
 function novelty(s, key, ids, day) {
   const nv = (s.novelty ||= {});
