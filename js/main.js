@@ -14,6 +14,7 @@ import * as DB from './storage/db.js';
 import { escapeHtml as e, deepClone, clamp } from './core/util.js';
 import { resolveDisplayNames, fullName } from './core/names.js';
 import { REL_TYPES } from './social/relationships.js';
+import { pronounDefaults } from './core/pronouns.js';
 
 const CONFIGS = { bb21: BB21 };
 
@@ -474,10 +475,11 @@ document.addEventListener('input', (ev) => {
         if (note) note.innerHTML = `Called <b>${e(h.nickname)}</b> in the feeds, Diary Room and episodes; <b>${e(h.name)}</b> for evictions and final results.`;
       }
       else if (f === 'profile.stories') { h.profile ||= {}; h.profile.stories = el.value.split('\n').map(x => x.trim()).filter(Boolean); }
-      else if (f.startsWith('profile.') || f.startsWith('personality.') || f === 'romance.orientation') {
+      else if (f.startsWith('profile.') || f.startsWith('personality.') || f.startsWith('pronouns.') || f === 'romance.orientation') {
         // Nested optional fields; blank means "not set" (the suggestion is used).
         const path = f.split('.'), root = path.shift();
         let o = (h[root] ||= {});
+        if (root === 'pronouns') o.customized = true;
         while (path.length > 1) o = (o[path.shift()] ||= {});
         const k = path[0], numeric = (root === 'personality' && !['communication', 'conflict'].includes(k)) || f === 'profile.age';
         const v = el.value.trim();
@@ -546,7 +548,7 @@ document.addEventListener('change', async (ev) => {
     st[el.dataset.setting] = el.type === 'checkbox' ? el.checked : el.dataset.setting === 'oddsSims' ? Number(el.value) : el.value.trim();
     touch(app.mode === 'game'); render(); return;
   }
-  if (el.dataset.field === 'gender') { touch(); }
+  if (el.dataset.field === 'gender') { const h = findHG(app.view.editing); if (h && !h.pronouns?.customized) h.pronouns = pronounDefaults(el.value); touch(); render(); return; }
 });
 
 function setRel(el, isType) {
