@@ -2,6 +2,7 @@
 // are unchanged; what's new is HOW these conversations happen: several conversation shapes,
 // openings that fit the moment, each person phrasing things in their own style, and facts
 // spoken from the speaker's point of view ("I promised Brody my vote", not "Trent promised…").
+import { pronounsOf } from '../core/pronouns.js';
 import { clamp } from '../core/util.js';
 import { rankTargets, targetScore, protectOf, threatOf, reasonFor, chooseEvictionVote } from '../game/minds.js';
 import { getRel, addGrudge } from './relationships.js';
@@ -330,8 +331,7 @@ function vent(s, ctx, rng, a, b, c, where, lines) {
   if (outcome === 'aligns' || outcome === 'agrees') lines.push(...readsBeat(s, rng, a, b, [c], ctx, 1));
   return { type: 'gossip', shape: 'vent', who: [a, b], about: c, where, grievance: grievance.key, outcome, summary: `${A_} pulls ${B_} aside to talk about ${C_}: ${A_} ${grievance.pred}. ${summaryTail}`, lines, drama: outcome === 'warns' ? 2.2 : outcome === 'aligns' ? 1.8 : 1.2, tags: ['gossip'] };
 }
-const PR3 = { M: ['him', 'his'], F: ['her', 'her'], NB: ['them', 'their'] };
-function pr3(s, id, i = 0) { return (PR3[s.cast[id]?.gender] || PR3.NB)[i]; }
+function pr3(s, id, i = 0) { const p = pronounsOf(s.cast[id]); return [p.object, p.determiner][i]; }
 GAMETALK.allianceMeeting = (s, ctx, rng) => {
   // An alliance meets at most once every two days, so meetings don't repeat themselves.
   const als = s.alliances.filter(a => a.active && a.members.filter(m => s.hg[m]?.status === 'active').length >= 3 && !(a.lastMeet >= ctx.day - 3));
