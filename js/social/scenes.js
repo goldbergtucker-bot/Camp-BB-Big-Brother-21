@@ -4,6 +4,7 @@
 // relationships, trust, grudges, mood, knowledge, promises, alliances, popularity — and those
 // changes feed directly into nominations, Veto use, votes and the jury.
 import { clamp } from '../core/util.js';
+import { pronounsOf } from '../core/pronouns.js';
 import { activeIds, rankTargets, targetScore, protectOf, threatOf, reasonFor } from '../game/minds.js';
 import { romanceScene } from './life.js';
 import { planBeats } from './planscenes.js';
@@ -67,12 +68,11 @@ function reasonSpeechRaw(s, v, t) {
 }
 
 // What y did to x, phrased from x's point of view ('me') or about x (third person).
-const PRON = { M: ['him', 'his'], F: ['her', 'her'], NB: ['them', 'their'] };
 function grievance(s, x, y, firstPerson) {
   const log = s.memory[x].log.filter(l => l.type === 'grudge' && l.other === y);
   const r = log.length ? log[log.length - 1].reason : null;
   if (!r) return null;
-  const [obj, poss] = firstPerson ? ['me', 'my'] : (PRON[s.cast[x].gender] || PRON.NB);
+  const [obj, poss] = firstPerson ? ['me', 'my'] : [pronounsOf(s.cast[x]).object, pronounsOf(s.cast[x]).determiner];
   return r.replace(/\bthem\b/g, obj).replace(/\btheir\b/g, poss);
 }
 
