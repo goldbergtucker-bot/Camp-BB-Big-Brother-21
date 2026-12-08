@@ -2,6 +2,7 @@
 // their mood, read of the house, who they trust (and what KIND of bond it is), who they distrust
 // and why, what worries them, their strategy and next move — using only facts they actually know.
 // A houseguest being secretly backdoored doesn't know it, and their session shows that.
+import { pronounsOf } from '../core/pronouns.js';
 import { activeIds, rankTargets, protectOf, reasonFor } from '../game/minds.js';
 import { getRel } from '../social/relationships.js';
 import { believesTargeted, knows, factFor } from '../social/knowledge.js';
@@ -52,8 +53,7 @@ const COLOR = {
 };
 
 const ACT_WORD = { chess: ['play chess', 'chess'], cards: ['play cards', 'cards'], boardGames: ['play board games', 'board games'], pool: ['shoot pool', 'pool'], wordGames: ['play word games', 'word games'], trivia: ['quiz each other', 'trivia'], cooking: ['cook', 'cooking'], baking: ['bake', 'baking'], workout: ['work out', 'workouts'], yoga: ['do yoga', 'yoga'], swimming: ['swim', 'the pool'], sunbathing: ['lay out', 'tanning'], singing: ['sing', 'singing'], dancing: ['dance', 'dance parties'], crafts: ['do crafts', 'crafts'], storytelling: ['tell stories', 'stories'], pranks: ['prank people', 'pranks'], basketball: ['play basketball', 'basketball'], makeovers: ['do makeovers', 'makeovers'], napping: ['nap', 'naps'] };
-const PRO = { M: ['he', 'him', 'his'], F: ['she', 'her', 'her'], NB: ['they', 'them', 'their'] };
-const pro = (s, id, i) => (PRO[s.cast[id]?.gender] || PRO.NB)[i];
+const pro = (s, id, i) => { const p = pronounsOf(s.cast[id]); return [p.subject, p.object, p.determiner][i]; };
 
 function bondSentence(s, rng, id, x) {
   const k = classify(s, id, x).kind, X = n(s, x);
