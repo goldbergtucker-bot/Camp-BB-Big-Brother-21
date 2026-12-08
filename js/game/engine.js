@@ -488,7 +488,11 @@ function applyNominationConsequences(s, rng, noms, by, why) {
     adjust(s, n, by, -15, -20);
     moodHit(s, n, -35);
     bump(s, n, so.likability > 55 ? 1.5 : 0.4, 'Nominated for eviction');
-    for (const al of alliancesOf(s, n)) if (al.members.includes(by)) shakeLoyalty(s, al, n, -25, s.weekState.day, `${nick(s, by)} nominated ${nick(s, n)}`);
+    for (const al of alliancesOf(s, n)) if (al.members.includes(by)) {
+      // Loyalty is stored per alliance member. The HOH is the member who chose to betray
+      // the alliance, so reduce the HOH's commitment (not the nominee's).
+      shakeLoyalty(s, al, by, -25, s.weekState.day, `${nick(s, by)} nominated alliance member ${nick(s, n)}`);
+    }
     if (!s.fast) {
       const close = getRel(s, n, by).aff > 20 || bond(s, n, by).strategic > 25 || alliancesOf(s, n).some(al => al.members.includes(by));
       if (conflictBetween(s, by, n)) noteInfluence(s, by, n, s.weekIndex, `${nick(s, by)} nominated ${nick(s, n)}`);
