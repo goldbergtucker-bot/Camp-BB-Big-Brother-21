@@ -4,6 +4,7 @@
 // a public blowup with sides, aftermath, apology attempts, forgiveness without trust, cold wars,
 // re-ignition. It records who knows about it, who witnessed it and who took sides, and it feeds
 // back into nominations, votes, alliances and Final Two deals.
+import { pronounsOf } from '../core/pronouns.js';
 import { clamp } from '../core/util.js';
 import { getRel, addGrudge } from './relationships.js';
 import { bondEvent, bond } from './bonds.js';
@@ -16,8 +17,7 @@ import { wrongsBy } from './history.js';
 
 const n = (s, id) => s.cast[id].nickname;
 const isActive = (s, id) => s.hg[id]?.status === 'active' || s.hg[id]?.status === 'comeback';
-const PRON = { M: ['him', 'his', 'he'], F: ['her', 'her', 'she'], NB: ['them', 'their', 'they'] };
-const pr = (s, id, i) => (PRON[s.cast[id].gender] || PRON.NB)[i];
+const pr = (s, id, i) => [pronounsOf(s.cast[id]).object, pronounsOf(s.cast[id]).determiner, pronounsOf(s.cast[id]).subject][i];
 
 // How the aggrieved person (a) describes what b did, from a's point of view.
 const CAUSE_TEXT = {
