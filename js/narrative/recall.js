@@ -9,6 +9,7 @@
 //
 // How much each person says depends on how they talk: a quiet or blunt houseguest gives one or two
 // short sentences; an emotional or outgoing one keeps going.
+import { pronounsOf } from '../core/pronouns.js';
 import { talkRecall } from '../social/convo.js';
 import { getRel } from '../social/relationships.js';
 import { bond, classify } from '../social/bonds.js';
@@ -19,8 +20,7 @@ import { openConflicts } from '../social/conflicts.js';
 
 const n = (s, id) => s.cast[id]?.nickname || '?';
 const cap = (t) => t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
-const PRO = { M: ['he', 'him', 'his'], F: ['she', 'her', 'her'], NB: ['they', 'them', 'their'] };
-const pro = (s, id, i) => (PRO[s.cast[id]?.gender] || PRO.NB)[i];
+const pro = (s, id, i) => { const p = pronounsOf(s.cast[id]); return [p.subject, p.object, p.determiner][i]; };
 const has = (s, id, t) => (s.cast[id]?.traits || []).includes(t);
 // Lower-case the first letter unless the sentence starts with a name or "I".
 const lc = (s, t) => { if (!t) return t; const w = t.split(/\s+/)[0].replace(/[^A-Za-z']/g, ''); if (w === 'I' || Object.values(s.cast).some(c => c.nickname === w || c.nickname + "'s" === w)) return t; return t.charAt(0).toLowerCase() + t.slice(1); };
