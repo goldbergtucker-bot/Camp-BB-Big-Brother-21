@@ -61,7 +61,8 @@ function hgForm(h, cast = []) {
           <label>Nickname</label><input type="text" data-field="nick" value="${e(h.nick || '')}" placeholder="only if they go by a nickname">
           <span class="note" id="namenote" style="margin:0">Called <b>${e(h.nickname || nm.first)}</b> in the feeds, Diary Room and episodes; <b>${e(fullName(h))}</b> for evictions and final results.</span></div>
         <div class="row">`; })()}
-          <label>Gender</label><select data-field="gender">${[['M', 'Male'], ['F', 'Female'], ['NB', 'Non-binary']].map(([v, l]) => `<option value="${v}" ${h.gender === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+          <label>Gender</label><select data-field="gender">${[['M', 'Male'], ['F', 'Female'], ['NB', 'Non-binary']].map(([v, l]) => `<option value="${v}" ${h.gender === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+          <label>Pronouns</label><select data-field="pronouns.set">${[['he','he/him'],['she','she/her'],['they','they/them']].map(([v,l]) => `<option value="${v}" ${(h.pronouns?.set || (h.gender === 'M' ? 'he' : h.gender === 'F' ? 'she' : 'they')) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
         <label>Description / personality</label>
         <textarea data-field="description">${e(h.description)}</textarea>
         <div class="row"><button class="btn" data-action="suggestTraits" data-id="${h.id}">Detect traits from description</button><span class="note" style="margin:0">Traits change how they nominate, vote, react and (in Phase 3) talk.</span></div>
