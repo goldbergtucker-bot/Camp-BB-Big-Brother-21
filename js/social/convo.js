@@ -20,6 +20,7 @@
 //
 // Every candidate line is checked against the season-wide registry before it's used; a beat
 // that has nothing new to say is skipped rather than reworded.
+import { pronounsOf } from '../core/pronouns.js';
 import { getRel, adjust } from './relationships.js';
 import { bond, bondEvent, addInsideJoke } from './bonds.js';
 import { raiseConflict, conflictBetween } from './conflicts.js';
@@ -36,8 +37,7 @@ const cap = (t) => t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
 // "Ha. " + "my first job..." -> "Ha. My first job..."; "Okay, " + "my..." stays lower-case.
 const dot = (t) => /[.!?]$/.test(t) ? t : t + '.';
 const lead = (l, t) => !l ? cap(t) : /[.!?—-]\s*$/.test(l) ? l + cap(t) : l + t;
-const PRON = { M: ['him', 'his', 'he', "he's"], F: ['her', 'her', 'she', "she's"], NB: ['them', 'their', 'they', "they're"] };
-const pr = (s, id, i) => (PRON[s.cast[id]?.gender] || PRON.NB)[i];
+const pr = (s, id, i) => { const p = pronounsOf(s.cast[id]); return [p.object, p.determiner, p.subject, `${p.subject}'re`][i]; };
 const has = (s, id, t) => s.cast[id]?.traits?.includes(t);
 const hash = (str) => { let h = 2166136261; for (const c of String(str)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
 const pickH = (arr, key) => arr[hash(key) % arr.length];
