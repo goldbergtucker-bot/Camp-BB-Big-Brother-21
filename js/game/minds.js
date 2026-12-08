@@ -29,10 +29,12 @@ export function protectOf(s, v, t) {
   const r = getRel(s, v, t);
   const typeW = PROTECT_WEIGHT[r.type] || 0;
   const bond = allianceBond(s, v, t);
+  const shared = s.alliances.filter(al => al.active && al.members.includes(v) && al.members.includes(t));
+  const allianceFloor = shared.reduce((best, al) => Math.max(best, ((al.loyalty?.[v] ?? 50) / 100) * (al.type === 'final2' ? 0.72 : al.type === 'strategic' ? 0.52 : 0.28)), 0);
   const affW = r.aff > 55 ? (r.aff - 55) / 120 : 0;
   const debt = (s.memory[v].debts[t] || 0) / 160;
   // Different kinds of closeness protect differently; a recent betrayal undercuts it.
-  return (Math.max(typeW, bond) + affW) * P(s, v).loyalty + debt + bondProtect(s, v, t) * (0.6 + P(s, v).loyalty * 0.4);
+  return (Math.max(typeW, bond, allianceFloor) + affW) * P(s, v).loyalty + debt + bondProtect(s, v, t) * (0.6 + P(s, v).loyalty * 0.4);
 }
 
 // Higher = v wants t out more.
@@ -50,6 +52,8 @@ export function targetScore(s, rng, v, t, opts = {}) {
   // Each houseguest's own priority changes what counts as a threat.
   const pri = s.cast[v] ? priorityOf(s, v) : 'loyalty';
   const threatMul = pri === 'compThreats' ? 1.35 : pri === 'shields' && n > 9 ? 0.45 : pri === 'jury' && n <= 9 ? 1.3 : 1;
+  const sharedAlliance = s.alliances.filter(al => al.active && al.members.includes(v) && al.members.includes(t));
+  const allianceCommitment = sharedAlliance.reduce((best, al) => Math.max(best, (al.loyalty?.[v] ?? 50) / 100), 0);
   let score = p.wPersonal * (-r.aff / 100)
     + p.wThreat * (pri === 'compThreats' ? th.comp * 0.7 + th.total * 0.3 : th.total) * (n <= 8 ? 1.3 : 1) * threatMul
     + (s.hist && !opts.noCase ? caseWeight(s, v, t) * 0.7 : 0)
@@ -58,7 +62,10 @@ export function targetScore(s, rng, v, t, opts = {}) {
     - protectOf(s, v, t)
     + (1 - r.trust / 100) * 0.15
     + pitched
-    + (s.conflicts ? conflictWeight(s, v, t) : 0);
+    + (s.conflicts ? conflictWeight(s, v, t) : 0)
+    // Alliance membership is a real strategic commitment, not a small affinity bonus.
+    // A concrete grievance can still outweigh it; absent that, outsiders are preferred.
+    - (sharedAlliance.length ? allianceCommitment * (pri === 'loyalty' ? 0.95 : 0.62) : 0);
   if (n <= 7) { // jury threat: likable, social players win juries
     const juryT = (s.cast[t].social.likability + s.cast[t].social.social) / 200;
     score += p.wThreat * juryT * 0.35;
