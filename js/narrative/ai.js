@@ -6,6 +6,7 @@
 // the same continuity checks as the simulator's own feeds (presence, twist timing, each speaker's
 // knowledge); anything that fails keeps the simulated lines.
 import { registerOf } from './voice.js';
+import { pronounsOf } from '../core/pronouns.js';
 import { factText } from '../social/knowledge.js';
 import { validateFeedEntry, knowledgeProblems } from '../game/continuity.js';
 import { classify } from '../social/bonds.js';
@@ -19,7 +20,7 @@ const EVENT_WORDS = /\b(evicted|evict(?:ing)? (?:me|you|him|her|them)|nominat(?:
 function persona(s, id) {
   const h = s.cast[id];
   const p = s.profiles?.[id] || {};
-  return { id, name: h.name, nickname: h.nickname, traits: h.traits, speakingStyle: STYLE_LABELS[styleOf(h)] || styleOf(h), voice: { register: registerOf(h), profanity: h.voice?.profanity ?? 30, humor: h.voice?.humor ?? 40, catchphrases: h.voice?.catchphrases || [] }, background: { hometown: p.hometown, occupation: p.occupation, interests: p.interests }, description: (h.description || '').slice(0, 200), mood: s.memory[id]?.mood ?? 0 };
+  return { id, name: h.name, nickname: h.nickname, pronouns: pronounsOf(h), traits: h.traits, speakingStyle: STYLE_LABELS[styleOf(h)] || styleOf(h), voice: { register: registerOf(h), profanity: h.voice?.profanity ?? 30, humor: h.voice?.humor ?? 40, catchphrases: h.voice?.catchphrases || [] }, background: { hometown: p.hometown, occupation: p.occupation, interests: p.interests }, description: (h.description || '').slice(0, 200), mood: s.memory[id]?.mood ?? 0 };
 }
 
 function outlineText(entry) { return [entry.summary, ...entry.lines.map(l => l.t)].join(' '); }
@@ -86,7 +87,15 @@ export function validateLines(s, entry, lines, allowedSpeakers, day) {
     for (const id of mentionedNames(s, t)) if (!allowedNames.has(id)) problems.push(`mentions ${s.cast[id].nickname}, who is not part of this scene's information`);
     if (POWER_WORDS.test(t) && !POWER_WORDS.test(outline)) problems.push('mentions a secret power the scene does not involve');
     if (EVENT_WORDS.test(t) && !EVENT_WORDS.test(outline) && !/nominat|evict|veto|hoh|head of household/i.test(outline)) problems.push('invents a game event');
-    if (sp) problems.push(...knowledgeProblems(s, sp, t));
+    if (sp) {
+      problems.push(...knowledgeProblems(s, sp, t));
+      // A speaker normally speaks in first person; their own display name used as a third-person
+      // subject is a strong signal of the malformed self-reference seen in generated dialogue.
+      const selfNames = [s.cast[sp]?.nickname, s.cast[sp]?.name].filter(Boolean).map(escapeRe);
+      if (selfNames.some(name => new RegExp(`\\b${name}\\s+(?:is|was|has|had|does|did|needs|wants|knows|thinks|feels|said|told|can|will|would|should)\\b`, 'i').test(t))) {
+        problems.push(`speaker ${sp} refers to themself in the third person`);
+      }
+    }
     // Season-wide uniqueness: the model may not recycle a line or expression from the season.
     if (sp) { const r = checkLine(s, t, { src: 'ai', event: `ai:${entry.uid || ''}`, speaker: sp, day }); if (r) problems.push(`repeats earlier dialogue (${r.kind}${r.match ? `: "${r.match.text}"` : r.detail ? `: ${r.detail}` : ''})`); }
     clean.push({ sp, t });
