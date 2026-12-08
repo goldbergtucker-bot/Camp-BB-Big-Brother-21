@@ -4,6 +4,7 @@
 // the real game state (the HOH's actual targets, the votes people are actually leaning toward,
 // real promises, real alliances and conflicts), so the highlights are a running log of the game
 // building week by week. Each one also carries a few lines of dialogue that can be expanded.
+import { pronounsOf } from '../core/pronouns.js';
 import { activeIds, rankTargets, protectOf, targetScore, threatOf, replacementEligible } from '../game/minds.js';
 import { getRel } from './relationships.js';
 import { bond, classify, bondEvent } from './bonds.js';
@@ -12,8 +13,7 @@ import { believesTargeted, knows } from './knowledge.js';
 import { say } from '../narrative/voice.js';
 
 const n = (s, id) => s.cast[id]?.nickname || '?';
-const PR = { M: ['he', 'him', 'his', 'himself'], F: ['she', 'her', 'her', 'herself'], NB: ['they', 'them', 'their', 'themselves'] };
-const pr = (s, id, i) => (PR[s.cast[id]?.gender] || PR.NB)[i];
+const pr = (s, id, i) => { const p = pronounsOf(s.cast[id]); return [p.subject, p.object, p.determiner, p.reflexive][i]; };
 const list = (a) => a.length <= 1 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
 const L = (s, rng, id, t, o = {}) => ({ sp: id, t: say(s, rng, id, t, { game: true, ...o }) });
 const A = (t) => ({ sp: null, t });
