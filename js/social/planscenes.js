@@ -7,6 +7,7 @@
 //  Veto picks     — for a backdoor: did the target get picked to play?
 //  Veto comp      — for a backdoor: the plan is on, dead, or depends on someone else.
 //  Veto meeting   — handled by the engine; the target and the pawns react.
+import { pronounsOf } from '../core/pronouns.js';
 import { getRel } from './relationships.js';
 import { bond } from './bonds.js';
 import { addFact, learn } from './knowledge.js';
@@ -18,8 +19,7 @@ import { seen, note } from './ledger.js';
 
 const n = (s, id) => s.cast[id]?.nickname || '?';
 const cap = (t) => t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
-const PRON = { M: ['him', 'his', 'he'], F: ['her', 'her', 'she'], NB: ['them', 'their', 'they'] };
-const pr = (s, id, i) => (PRON[s.cast[id]?.gender] || PRON.NB)[i];
+const pr = (s, id, i) => { const p = pronounsOf(s.cast[id]); return [p.object, p.determiner, p.subject][i]; };
 
 export function planBeats(s, ctx, rng) {
   const out = [];
